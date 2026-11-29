@@ -48,8 +48,11 @@ namespace POSGardenia.Services
                 document.PageWidth = 280;
                 document.ColumnWidth = 280;
 
+                // as tall as the lines, so no paper is wasted
+                var paginator = PaperFit.Fit(document);
+
                 var writer = PrintQueue.CreateXpsDocumentWriter(queue);
-                writer.Write(((IDocumentPaginatorSource)document).DocumentPaginator);
+                writer.Write(paginator);
                 return (true, "");
             }
             catch (Exception ex)
@@ -64,11 +67,9 @@ namespace POSGardenia.Services
             {
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 14,
-                PagePadding = new Thickness(10),
+                PagePadding = new Thickness(10, 2, 10, 2),
                 TextAlignment = TextAlignment.Left
             };
-
-            document.Blocks.Add(Paragraph("KITCHEN ORDER", 20, FontWeights.Bold, TextAlignment.Center));
 
             if (ticket.KotNo > 0)
                 document.Blocks.Add(Paragraph($"KOT No: {ticket.KotNo:D4}", 26, FontWeights.Bold, TextAlignment.Center));
@@ -94,8 +95,6 @@ namespace POSGardenia.Services
             foreach (var line in ticket.Lines)
                 document.Blocks.Add(Paragraph($"{line.Quantity:0.##} x {line.Name}", 18, FontWeights.Bold));
 
-            document.Blocks.Add(Paragraph("--------------------------------", 12, FontWeights.Normal, TextAlignment.Center));
-
             return document;
         }
 
@@ -106,7 +105,7 @@ namespace POSGardenia.Services
                 FontSize = size,
                 FontWeight = weight,
                 TextAlignment = alignment,
-                Margin = new Thickness(0, 3, 0, 3)
+                Margin = new Thickness(0, 2, 0, 2)
             };
         }
     }

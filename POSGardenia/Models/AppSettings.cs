@@ -12,7 +12,16 @@
         public string DailyReportFolderPath { get; set; } = "";
         public string DailyReportTime { get; set; } = "23:00";
 
+        // The business day does not end at midnight but at this time: sales before it count for the day before.
+        public string BusinessDayEnds { get; set; } = "05:00";
+
         // Touch screens: show the on-screen keyboard / keypad when a text field is tapped.
         public bool UseOnScreenKeyboard { get; set; } = true;
+
+        // Second screen for the customer: shows the items and the total (only when a second screen is connected).
+        public bool CustomerDisplayEnabled { get; set; } = true;
+
+        // After Pay Now: ask whether a receipt is wanted (some customers do not need one).
+        public bool AskBeforePrintingReceipt { get; set; } = true;
     }
 }

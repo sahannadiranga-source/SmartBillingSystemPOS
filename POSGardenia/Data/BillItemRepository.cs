@@ -40,7 +40,7 @@ namespace POSGardenia.Data
                     int billItemId = Convert.ToInt32(command.ExecuteScalar());
 
                     if ((billItem.Status ?? "ACTIVE") == "ACTIVE")
-                        _stockService.RecordSale(connection, transaction, billItemId, billItem.ProductId, billItem.Quantity, DateTime.Today);
+                        _stockService.RecordSale(connection, transaction, billItemId, billItem.ProductId, billItem.Quantity, BusinessDay.Today);
                 }
 
                 transaction.Commit();
@@ -71,6 +71,7 @@ namespace POSGardenia.Data
         FROM BillItems bi
         INNER JOIN Products p ON bi.ProductId = p.Id
         WHERE bi.BillId = @billId
+          AND bi.Status <> 'CANCELLED'
         ORDER BY bi.Id;";
 
             command.Parameters.AddWithValue("@billId", billId);
@@ -207,7 +208,7 @@ namespace POSGardenia.Data
 
         public List<ItemSalesReport> GetTodayItemSalesReport()
         {
-            return QueryItemSales("date(pay.FirstPaidAt) = date('now', 'localtime')", _ => { });
+            return QueryItemSales($"{BusinessDay.Sql("pay.FirstPaidAt")} = {BusinessDay.SqlToday}", _ => { });
         }
 
         // Kitchen items of a bill (active lines only). pendingOnly = just the ones not yet sent to the kitchen.
@@ -286,8 +287,9 @@ namespace POSGardenia.Data
             connection.Open();
 
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT IFNULL(MAX(KotNo), 0) FROM BillItems WHERE date(KotSentAt) = date(@today);";
-            command.Parameters.AddWithValue("@today", DateTime.Now.ToString("yyyy-MM-dd"));
+            // the kitchen numbers start again at 1 with each business day
+            command.CommandText = $"SELECT IFNULL(MAX(KotNo), 0) FROM BillItems WHERE {BusinessDay.Sql("KotSentAt")} = @today;";
+            command.Parameters.AddWithValue("@today", BusinessDay.Today.ToString("yyyy-MM-dd"));
 
             return Convert.ToInt32(command.ExecuteScalar()) + 1;
         }
@@ -345,7 +347,7 @@ namespace POSGardenia.Data
             try
             {
                 return QueryItemSales(
-                    "date(pay.FirstPaidAt) >= date(@fromDate) AND date(pay.FirstPaidAt) <= date(@toDate)",
+                    $"{BusinessDay.Sql("pay.FirstPaidAt")} >= date(@fromDate) AND {BusinessDay.Sql("pay.FirstPaidAt")} <= date(@toDate)",
                     command =>
                     {
                         command.Parameters.AddWithValue("@fromDate", fromDate);
@@ -363,7 +365,7 @@ namespace POSGardenia.Data
             try
             {
                 return QueryItemSales(
-                    "date(pay.FirstPaidAt) = date(@reportDate)",
+                    $"{BusinessDay.Sql("pay.FirstPaidAt")} = date(@reportDate)",
                     command => command.Parameters.AddWithValue("@reportDate", reportDate));
             }
             catch (Exception ex)
@@ -414,6 +416,9 @@ namespace POSGardenia.Data
             }
         }
 
+        // Takes one line off an open bill for good: it stops counting everywhere (bill total, receipt, kitchen,
+        // reports, history) and its stock goes back. Refused when the customer has already paid more than the
+        // bill would be without it (that would need a refund).
         public void CancelItem(int billItemId)
         {
             try
@@ -421,6 +426,54 @@ namespace POSGardenia.Data
                 using var connection = DatabaseHelper.GetConnection();
                 connection.Open();
                 using var transaction = connection.BeginTransaction();
+
+                int billId;
+                decimal lineTotal;
+                using (var look = connection.CreateCommand())
+                {
+                    look.Transaction = transaction;
+                    look.CommandText = @"
+                        SELECT bi.BillId, bi.UnitPrice * bi.Quantity, bi.Status, b.Status
+                        FROM BillItems bi
+                        INNER JOIN Bills b ON b.Id = bi.BillId
+                        WHERE bi.Id = @id;";
+                    look.Parameters.AddWithValue("@id", billItemId);
+
+                    using var reader = look.ExecuteReader();
+                    if (!reader.Read())
+                        throw new InvalidOperationException("That item was not found on the bill.");
+
+                    billId = reader.GetInt32(0);
+                    lineTotal = reader.GetDecimal(1);
+
+                    // already removed: nothing more to do
+                    if (reader.GetString(2) != "ACTIVE")
+                        return;
+
+                    if (reader.GetString(3) != "OPEN")
+                        throw new InvalidOperationException("Items can only be removed from an open bill.");
+                }
+
+                decimal billTotal;
+                decimal paid;
+                using (var sums = connection.CreateCommand())
+                {
+                    sums.Transaction = transaction;
+                    sums.CommandText = @"
+                        SELECT
+                            IFNULL((SELECT SUM(UnitPrice * Quantity) FROM BillItems WHERE BillId = @billId AND Status = 'ACTIVE'), 0),
+                            IFNULL((SELECT SUM(Amount) FROM Payments WHERE BillId = @billId), 0);";
+                    sums.Parameters.AddWithValue("@billId", billId);
+
+                    using var reader = sums.ExecuteReader();
+                    reader.Read();
+                    billTotal = reader.GetDecimal(0);
+                    paid = reader.GetDecimal(1);
+                }
+
+                if (paid > billTotal - lineTotal + 0.01m)
+                    throw new InvalidOperationException(
+                        $"This item cannot be removed: {paid:F2} is already paid on this bill, and without it the bill would be {billTotal - lineTotal:F2}.");
 
                 using (var command = connection.CreateCommand())
                 {
@@ -435,9 +488,13 @@ namespace POSGardenia.Data
                 }
 
                 // Puts the stock back (does nothing for untracked products or an already-reversed line).
-                _stockService.ReverseSale(connection, transaction, billItemId, DateTime.Today);
+                _stockService.ReverseSale(connection, transaction, billItemId, BusinessDay.Today);
 
                 transaction.Commit();
+            }
+            catch (InvalidOperationException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

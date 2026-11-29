@@ -246,7 +246,7 @@ namespace POSGardenia.Services
         // Difference (saved with the day) = the counted opening - what the books closed with yesterday.
         public void SaveOpeningCount(int stockItemId, DateTime date, decimal counted)
         {
-            if (date.Date != DateTime.Today)
+            if (date.Date != BusinessDay.Today)
                 throw new Exception("The opening count is for today only.");
 
             if (counted < 0)
@@ -283,7 +283,7 @@ namespace POSGardenia.Services
         // Takes today's count away: the opening goes back to what the books say.
         public void ClearOpeningCount(int stockItemId, DateTime date)
         {
-            if (date.Date != DateTime.Today)
+            if (date.Date != BusinessDay.Today)
                 throw new Exception("The opening count is for today only.");
 
             string day = date.ToString(DateFormat);

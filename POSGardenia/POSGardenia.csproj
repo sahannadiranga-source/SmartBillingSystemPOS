@@ -8,12 +8,15 @@
     <UseWPF>true</UseWPF>
 
     <!-- the version of this release: change it here, then run release.ps1 -->
-    <Version>1.0.0</Version>
+    <Version>1.0.4</Version>
     <Product>POSGardenia</Product>
     <Company>Gardenia Pub</Company>
 
     <!-- the icon of POSGardenia.exe (desktop, taskbar, Alt+Tab) -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+
+    <!-- each screen keeps its own scaling (the customer screen stays sharp) -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

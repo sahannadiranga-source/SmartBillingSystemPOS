@@ -24,12 +24,31 @@ namespace POSGardenia
             // field, including the text part inside an editable ComboBox.
             AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(AnyElementGotKeyboardFocus), true);
             AddHandler(Keyboard.LostKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(AnyElementLostKeyboardFocus), true);
+
+            // Tapping a field that already has focus gives no focus event, so a keyboard that was closed would stay closed.
+            // A tap (touch is turned into mouse events by WPF) on the focused field brings it back.
+            AddHandler(UIElement.PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(AnyElementTapped), true);
         }
 
-        private void AnyElementGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+        private void AnyElementTapped(object sender, MouseButtonEventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (OnScreenKeyboard.Visibility == Visibility.Visible)
+                    return;
+
+                if (Keyboard.FocusedElement is TextBox or PasswordBox)
+                    ShowKeyboardFor(Keyboard.FocusedElement);
+            }), DispatcherPriority.Input);
+        }
+
+        private void AnyElementGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+            ShowKeyboardFor(e.OriginalSource);
+
+        private void ShowKeyboardFor(object source)
         {
             // a password box takes the full keyboard
-            if (e.OriginalSource is PasswordBox passwordBox)
+            if (source is PasswordBox passwordBox)
             {
                 if (!_appSettings.UseOnScreenKeyboard || !passwordBox.IsEnabled)
                 {
@@ -43,7 +62,7 @@ namespace POSGardenia
                 return;
             }
 
-            if (e.OriginalSource is not TextBox textBox)
+            if (source is not TextBox textBox)
                 return;
 
             // Dates are picked from the calendar; read-only or disabled boxes cannot be typed into.

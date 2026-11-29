@@ -41,6 +41,7 @@ namespace POSGardenia.Models
         public const string CategoriesDelete = "management.categories.delete";
         public const string ProductsEdit = "management.products.edit";
         public const string ProductsDelete = "management.products.delete";
+        public const string ProductsTrackStock = "management.products.trackstock";
         public const string TableMasterEdit = "management.tables.edit";
         public const string TableMasterDelete = "management.tables.delete";
         public const string SettingsDevices = "settings.devices";
@@ -78,6 +79,7 @@ namespace POSGardenia.Models
             new(Products, "Products", "Management"),
             new(ProductsEdit, "Add, change, deactivate", "Management", Products),
             new(ProductsDelete, "Delete permanently", "Management", Products),
+            new(ProductsTrackStock, "Track stock (link to inventory)", "Management", Products),
             new(TableMaster, "Table Master", "Management"),
             new(TableMasterEdit, "Add, change, deactivate", "Management", TableMaster),
             new(TableMasterDelete, "Delete permanently", "Management", TableMaster),

@@ -33,7 +33,9 @@ namespace POSGardenia
 
         private readonly DailyReportService _dailyReportService = new();
         private DispatcherTimer? _dailyReportTimer;
-        private DateTime? _lastDailyReportGeneratedDate = null;
+        private DateTime? _lastMissedReportCheck = null;      // the business day the catch-up last ran for
+        private readonly HashSet<DateTime> _openDayReportsMade = new();     // reports made while that business day was running
+        private readonly HashSet<DateTime> _closedDayReportsMade = new();   // the final report, made once the day had closed
 
         private readonly ObservableCollection<PosCartLine> _cart = new();
         private List<Product> _activeProducts = new();
@@ -48,6 +50,9 @@ namespace POSGardenia
         {
             InitializeComponent();
 
+            // which time the business day ends at, before any screen picks "today"
+            BusinessDay.Configure(_settingsService.Load().BusinessDayEnds);
+
             WireProductSetupControls();
             WireInventoryControls();
             WirePosPaymentControls();
@@ -59,11 +64,11 @@ namespace POSGardenia
             LoadPrinters();
             StartAutoBackupTimer();
             StartDailyReportTimer();
-            GenerateMissingYesterdayReportIfNeeded();
+            GenerateMissedReports();
 
             LoadDefaultReportDates();
 
-            BillHistoryDatePicker.SelectedDate = DateTime.Today;
+            BillHistoryDatePicker.SelectedDate = BusinessDay.Today;
 
             LoadCategories();
             LoadCategoriesGrid();
@@ -80,8 +85,14 @@ namespace POSGardenia
 
             LoadTablesTabOpenBills();
 
-            CartDataGrid.ItemsSource = _cart;
+            CartItemsControl.ItemsSource = _cart;
+            // reaching the top or bottom of the cart must not shake the whole window
+            CartScrollViewer.ManipulationBoundaryFeedback += (_, e) => e.Handled = true;
             RefreshCartView();
+
+            ProductScrollViewer.SizeChanged += (_, _) => FitProductTiles();
+
+            InitCustomerDisplay();
 
             // last: nothing can be used until someone signs in
             InitAccounts();
@@ -151,9 +162,9 @@ namespace POSGardenia
             var button = new Button
             {
                 Content = text,
-                Height = 60,
-                Margin = new Thickness(0, 0, 0, 12),
-                FontSize = 17,
+                Height = 52,
+                Margin = new Thickness(0, 0, 0, 8),
+                FontSize = 16,
                 Template = TouchTemplate(),
                 Tag = categoryId,
                 BorderThickness = new Thickness(0),
@@ -203,9 +214,9 @@ namespace POSGardenia
                 var (buttonColor, textColor) = PosColors.Resolve(product.CategoryButtonColor, product.IsKitchenItem);
                 var button = new Button
                 {
-                    Width = 180,
-                    Height = 110,
-                    Margin = new Thickness(0, 0, 14, 14),
+                    Width = ProductTileWidth,
+                    Height = 92,
+                    Margin = new Thickness(0, 0, ProductTileGap, ProductTileGap),
                     BorderThickness = new Thickness(0),
                     Template = TouchTemplate(),
                     Cursor = System.Windows.Input.Cursors.Hand,
@@ -237,6 +248,31 @@ namespace POSGardenia
                 button.Click += (s, e) => AddProductToCart(product);
                 ProductButtonsPanel.Children.Add(button);
             }
+
+            FitProductTiles();
+        }
+
+        private const double ProductTileGap = 10;
+        private const double ProductTileMinWidth = 150;
+        private double ProductTileWidth = 160;
+
+        // The product buttons share the width of the column: as many as fit (at least 150 wide), stretched so no gap is left on the right.
+        private void FitProductTiles()
+        {
+            // room for the scroll bar is always kept, so the buttons do not jump when it appears
+            double available = ProductScrollViewer.ActualWidth - SystemParameters.VerticalScrollBarWidth - 2;
+            if (available <= 0)
+                return;
+
+            int columns = Math.Max(2, (int)((available + ProductTileGap) / (ProductTileMinWidth + ProductTileGap)));
+            double width = Math.Floor((available - columns * ProductTileGap) / columns);
+            if (width < 100 || Math.Abs(width - ProductTileWidth) < 0.5)
+                return;
+
+            ProductTileWidth = width;
+            foreach (var child in ProductButtonsPanel.Children)
+                if (child is FrameworkElement tile)
+                    tile.Width = width;
         }
 
         private void LoadPosTables()
@@ -257,7 +293,7 @@ namespace POSGardenia
         {
             try
             {
-                CartDataGrid.Items.Refresh();
+                CartItemsControl.Items.Refresh();
                 decimal cartTotal = _cart.Sum(x => x?.LineTotal ?? 0);
                 CartTotalTextBlock.Text = $"Cart Total: {cartTotal:F2}";
 
@@ -285,6 +321,8 @@ namespace POSGardenia
                 {
                     PosModeTextBlock.Text = "Mode: New Sale";
                 }
+
+                UpdateCustomerDisplay();
             }
             catch (Exception ex)
             {
@@ -305,7 +343,7 @@ namespace POSGardenia
 
                 if (existingNewLine == null)
                 {
-                    _cart.Add(new PosCartLine
+                    existingNewLine = new PosCartLine
                     {
                         BillItemId = null,
                         ProductId = product.Id,
@@ -314,7 +352,8 @@ namespace POSGardenia
                         Quantity = 1,
                         IsKitchenItem = product.IsKitchenItem,
                         IsExistingItem = false
-                    });
+                    };
+                    _cart.Add(existingNewLine);
                 }
                 else
                 {
@@ -322,17 +361,77 @@ namespace POSGardenia
                 }
 
                 RefreshCartView();
+                ShowCartLine(existingNewLine);
             }
             catch (Exception ex)
             {
                 AppMessage.Show("Failed to add product to cart.\n" + ex.Message);
             }
         }
-        private void RemoveSelectedCartItem_Click(object sender, RoutedEventArgs e)
+        // Scrolls the cart so the line just added or changed can be seen.
+        private void ShowCartLine(PosCartLine line)
         {
-            if (CartDataGrid.SelectedItem is not PosCartLine selected)
+            Dispatcher.BeginInvoke(new Action(() =>
+                (CartItemsControl.ItemContainerGenerator.ContainerFromItem(line) as FrameworkElement)?.BringIntoView()),
+                DispatcherPriority.Loaded);
+        }
+
+        // The line a button inside the cart belongs to.
+        private static PosCartLine? CartLineOf(object sender) => (sender as FrameworkElement)?.DataContext as PosCartLine;
+
+        private void CartPlus_Click(object sender, RoutedEventArgs e)
+        {
+            if (CartLineOf(sender) is not { IsExistingItem: false } line)
+                return;
+
+            line.Quantity += 1;
+            RefreshCartView();
+        }
+
+        // One less; the last one takes the line out of the cart.
+        private void CartMinus_Click(object sender, RoutedEventArgs e)
+        {
+            if (CartLineOf(sender) is not { IsExistingItem: false } line)
+                return;
+
+            if (line.Quantity > 1)
+                line.Quantity -= 1;
+            else
+                _cart.Remove(line);
+
+            RefreshCartView();
+        }
+
+        private void CartRemoveLine_Click(object sender, RoutedEventArgs e)
+        {
+            if (CartLineOf(sender) is not { } selected)
+                return;
+
+            // A line that is already saved on the bill is taken off the bill itself (its stock goes back).
+            // A line that is only in the cart simply leaves the cart.
+            if (selected.IsExistingItem && selected.BillItemId.HasValue)
             {
-                AppMessage.Show("Select a cart item first.");
+                if (!RequireAccess(AppPermissions.TablesVoid, "remove items that are already on a bill"))
+                    return;
+
+                if (!AppMessage.Confirm("Remove item", $"Take {selected.ProductName} off the bill?\nIts stock is put back.",
+                        "Remove", "Keep", DialogKind.Warning, danger: true))
+                    return;
+
+                try
+                {
+                    _billItemRepository.CancelItem(selected.BillItemId.Value);
+                }
+                catch (Exception ex)
+                {
+                    AppMessage.Show(ex.Message);
+                    return;
+                }
+
+                _cart.Remove(selected);
+                RefreshCartView();
+                RefreshAllOpenBillViews();
+                RunBackup(false);
                 return;
             }
 
@@ -346,6 +445,7 @@ namespace POSGardenia
         private void ClearCart_Click(object sender, RoutedEventArgs e)
         {
             _cart.Clear();
+            PosRemarkTextBox.Clear();
             ResetPosBillSelection();
             RefreshCartView();
         }
@@ -593,7 +693,24 @@ namespace POSGardenia
         private void WirePosPaymentControls()
         {
             PosPayAmountTextBox.TextChanged += (_, _) => UpdatePosChange();
-            PosQuickPaymentMethodComboBox.SelectionChanged += (_, _) => UpdatePosChange();
+            PosQuickPaymentMethodComboBox.SelectionChanged += (_, _) =>
+            {
+                ShowPaymentMethod();
+                UpdatePosChange();
+            };
+            PosCashButton.Click += (s, e) => PosQuickPaymentMethodComboBox.SelectedItem = (string)PosCashButton.Tag;
+            PosCardButton.Click += (s, e) => PosQuickPaymentMethodComboBox.SelectedItem = (string)PosCardButton.Tag;
+        }
+
+        // The chosen method's button is blue, the other grey.
+        private void ShowPaymentMethod()
+        {
+            foreach (var button in new[] { PosCashButton, PosCardButton })
+            {
+                bool chosen = string.Equals(PosQuickPaymentMethodComboBox.SelectedItem as string, button.Tag as string, StringComparison.OrdinalIgnoreCase);
+                button.Background = chosen ? (Brush)FindResource("PrimaryBrush") : new SolidColorBrush(Color.FromRgb(226, 232, 240));
+                button.Foreground = chosen ? Brushes.White : new SolidColorBrush(Color.FromRgb(15, 23, 42));
+            }
         }
 
         // Shows the change to give back while the cashier types the amount received.
@@ -601,6 +718,11 @@ namespace POSGardenia
         {
             try
             {
+                UpdatePosRemarkVisibility();
+
+                _posReceived = 0;
+                _posChange = 0;
+
                 bool cash = PosQuickPaymentMethodComboBox.SelectedItem is string method
                     && string.Equals(method, "CASH", StringComparison.OrdinalIgnoreCase);
 
@@ -609,18 +731,37 @@ namespace POSGardenia
                     decimal change = received - GetPosDue();
                     if (change > 0.005m)
                     {
+                        _posReceived = received;
+                        _posChange = change;
                         PosChangeTextBlock.Text = $"Change: {change:F2}";
                         PosChangeBorder.Visibility = Visibility.Visible;
+                        UpdateCustomerDisplay();
                         return;
                     }
                 }
 
                 PosChangeBorder.Visibility = Visibility.Collapsed;
+                UpdateCustomerDisplay();
             }
             catch
             {
+                _posReceived = 0;
+                _posChange = 0;
                 PosChangeBorder.Visibility = Visibility.Collapsed;
             }
+        }
+
+        // The remark box appears only while less than the amount due is being paid (the bill will stay open).
+        private void UpdatePosRemarkVisibility()
+        {
+            bool partial = _cart != null && _cart.Count > 0
+                && decimal.TryParse(PosPayAmountTextBox.Text?.Trim(), out decimal paying)
+                && paying > 0
+                && paying < GetPosDue() - 0.005m;
+
+            PosRemarkRow.Visibility = partial ? Visibility.Visible : Visibility.Collapsed;
+            if (!partial)
+                PosRemarkTextBox.Clear();
         }
 
         private void PayNowFromPos_Click(object sender, RoutedEventArgs e)
@@ -677,6 +818,14 @@ namespace POSGardenia
                 else if (amount < dueBefore - 0.01m)
                     summary += $"\n\nBalance left on the bill: {dueBefore - amount:F2}";
 
+                // only a partly paid bill keeps a remark (optional)
+                string? remark = amount < dueBefore - 0.01m && !string.IsNullOrWhiteSpace(PosRemarkTextBox.Text)
+                    ? PosRemarkTextBox.Text.Trim()
+                    : null;
+
+                if (remark != null)
+                    summary += $"\nRemark: {remark}";
+
                 if (!AppMessage.Confirm("Confirm payment", summary, "Confirm Payment", "Cancel"))
                     return;
 
@@ -697,7 +846,8 @@ namespace POSGardenia
                         BuildNewBillItemsFromCart(),
                         paymentMethod,
                         amount,
-                        DateTime.Now);
+                        DateTime.Now,
+                        remark);
 
                     total = result.Total;
                     due = result.Due;
@@ -717,7 +867,8 @@ namespace POSGardenia
                         BuildNewBillItemsFromCart(),
                         paymentMethod,
                         amount,
-                        DateTime.Now);
+                        DateTime.Now,
+                        remark);
 
                     billId = result.BillId;
                     total = result.Total;
@@ -737,17 +888,30 @@ namespace POSGardenia
                     ? $"\nReceived: {received:F2}\n\nCHANGE: {change:F2}"
                     : "";
 
-                AppMessage.Show(
-  $"Payment completed.\nType: {saleTypeText}\nTable: {tableName}\nBill No: {visibleBillNo}\nTotal: {total:F2}\nPaid now: {amount:F2} ({paymentMethod}){dueText}{changeText}");
+                string paidMessage =
+                    $"Type: {saleTypeText}\nTable: {tableName}\nBill No: {visibleBillNo}\nTotal: {total:F2}\nPaid now: {amount:F2} ({paymentMethod}){dueText}{changeText}";
 
-                var receipt = BuildReceiptData(billId, saleTypeText, tableName);
-                receipt.ReceivedAmount = received;
-                receipt.ChangeAmount = change;
-                _receiptPrintService.PrintReceipt(receipt, _appSettings.ReceiptPrinterName);
+                // Some customers do not need a receipt: ask, so paper is only used when wanted.
+                bool printReceipt = true;
+                if (_appSettings.AskBeforePrintingReceipt)
+                    printReceipt = AppMessage.Confirm("Payment completed", paidMessage, "Print Receipt", "No Receipt", DialogKind.Success);
+                else
+                    AppMessage.Show("Payment completed.\n" + paidMessage);
+
+                if (printReceipt)
+                {
+                    var receipt = BuildReceiptData(billId, saleTypeText, tableName);
+                    receipt.ReceivedAmount = received;
+                    receipt.ChangeAmount = change;
+                    _receiptPrintService.PrintReceipt(receipt, _appSettings.ReceiptPrinterName);
+                }
 
                 _cart.Clear();
+                PosRemarkTextBox.Clear();
+                PosQuickPaymentMethodComboBox.SelectedIndex = 0;   // the next sale starts on CASH, not the last card sale's choice
                 ResetPosBillSelection();
                 RefreshCartView();
+                ShowCustomerThanks(total, received, change, due);
                 RefreshAllOpenBillViews();
                 LoadReports();
                 RunBackup(showMessage: false);
@@ -773,10 +937,38 @@ namespace POSGardenia
             CategoriesDataGrid.ItemsSource = _categoryRepository.GetAll();
         }
 
+        private const string AllCategoriesFilter = "All categories";
+
         private void LoadProducts()
         {
+            var products = _productRepository.GetAllForDisplay();
+
             ProductsDataGrid.ItemsSource = null;
-            ProductsDataGrid.ItemsSource = _productRepository.GetAllForDisplay();
+            ProductsDataGrid.ItemsSource = products;
+
+            // the category filter offers the categories that have products; the picked one stays picked
+            // nothing picked = all categories (the box then shows its "Category" hint)
+            string? picked = ProductFilterCategoryComboBox.SelectedItem as string;
+            var names = new List<string> { AllCategoriesFilter };
+            names.AddRange(products.Select(p => p.CategoryName).Distinct().OrderBy(n => n));
+            ProductFilterCategoryComboBox.ItemsSource = names;
+            ProductFilterCategoryComboBox.SelectedItem = picked != null && names.Contains(picked) ? picked : null;
+
+            ApplyProductFilter();
+        }
+
+        // Shows only the products that match the search text (name or main item) and the picked category.
+        private void ApplyProductFilter()
+        {
+            string text = ProductSearchTextBox.Text?.Trim() ?? "";
+            string category = ProductFilterCategoryComboBox.SelectedItem as string ?? AllCategoriesFilter;
+
+            ProductsDataGrid.Items.Filter = item =>
+                item is ProductDisplay product
+                && (category == AllCategoriesFilter || product.CategoryName == category)
+                && (text.Length == 0
+                    || product.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    || (product.MainItem ?? "").Contains(text, StringComparison.OrdinalIgnoreCase));
         }
 
         private void LoadTables()
@@ -1003,7 +1195,7 @@ namespace POSGardenia
                     return;
                 }
 
-                if (TrackStockCheckBox.IsChecked == true)
+                if (CanTrackStock && TrackStockCheckBox.IsChecked == true)
                 {
                     if (!TryReadTrackedSettings(name, out string mainItem, out string unit, out decimal used))
                         return;
@@ -1038,6 +1230,8 @@ namespace POSGardenia
             }
         }
 
+        private bool CanTrackStock => _currentUser?.Can(AppPermissions.ProductsTrackStock) == true;
+
         private void SaveEditedProduct(string name, Category selectedCategory, decimal price)
         {
             var existingProduct = _productRepository.GetByName(name);
@@ -1055,7 +1249,7 @@ namespace POSGardenia
             bool setPack = false;
             decimal? packSize = null;
 
-            if (TrackStockCheckBox.IsChecked == true)
+            if (CanTrackStock && TrackStockCheckBox.IsChecked == true)
             {
                 if (!TryReadTrackedSettings(name, out string trackedMainItem, out unit, out used))
                     return;
@@ -1075,7 +1269,17 @@ namespace POSGardenia
                 IsActive = _selectedManagementProduct.IsActive   // not changed by an edit: use Deactivate / Reactivate
             };
 
-            _productSetupService.UpdateProduct(updatedProduct, mainItem, unit, used, setPack, packSize);
+            if (CanTrackStock)
+            {
+                _productSetupService.UpdateProduct(updatedProduct, mainItem, unit, used, setPack, packSize);
+            }
+            else
+            {
+                // not allowed to change the stock link: keep the one the product has
+                updatedProduct.StockItemId = _selectedManagementProduct.StockItemId;
+                updatedProduct.UnitsPerSale = _selectedManagementProduct.UnitsPerSale;
+                _productRepository.Update(updatedProduct);
+            }
 
             ClearProductForm();
             LoadProducts();
@@ -1142,6 +1346,24 @@ namespace POSGardenia
         private void WireProductSetupControls()
         {
             MainItemUnitComboBox.ItemsSource = new[] { "ml", "bottle", "unit" };
+
+            ProductSearchTextBox.TextChanged += (_, _) => ApplyProductFilter();
+            ProductFilterCategoryComboBox.SelectionChanged += (_, _) =>
+            {
+                // picking "All categories" goes back to the empty box with its hint
+                if (ProductFilterCategoryComboBox.SelectedItem as string == AllCategoriesFilter)
+                    ProductFilterCategoryComboBox.SelectedItem = null;
+                else
+                    ApplyProductFilter();
+            };
+            ProductFilterClearButton.Click += (_, _) =>
+            {
+                ProductSearchTextBox.Clear();
+                ProductFilterCategoryComboBox.SelectedItem = null;
+            };
+
+            // reaching the top or bottom of the table must not shake the whole window
+            ProductsDataGrid.ManipulationBoundaryFeedback += (_, e) => e.Handled = true;
 
             CategoriesDataGrid.SelectionChanged += (_, _) =>
             {
@@ -1456,7 +1678,7 @@ namespace POSGardenia
         {
             try
             {
-                var selectedDate = ReportDatePicker.SelectedDate ?? DateTime.Today;
+                var selectedDate = ReportDatePicker.SelectedDate ?? BusinessDay.Today;
                 string reportDate = selectedDate.ToString("yyyy-MM-dd");
 
                 decimal sales = _paymentRepository.GetSalesTotalBySingleDate(reportDate);
@@ -1520,8 +1742,7 @@ namespace POSGardenia
 
             PosQuickPaymentMethodComboBox.ItemsSource = methods;
             PosQuickPaymentMethodComboBox.SelectedIndex = 0;
-
-
+            ShowPaymentMethod();
         }
 
         private void RefreshAllOpenBillViews()
@@ -1690,7 +1911,7 @@ namespace POSGardenia
         {
             try
             {
-                var selectedDate = ReportDatePicker.SelectedDate ?? DateTime.Today;
+                var selectedDate = ReportDatePicker.SelectedDate ?? BusinessDay.Today;
                 string reportDate = selectedDate.ToString("yyyy-MM-dd");
 
                 var expenses = _expenseRepository.GetByDate(reportDate);
@@ -1726,7 +1947,7 @@ namespace POSGardenia
 
             try
             {
-                var selectedDate = ReportDatePicker.SelectedDate ?? DateTime.Today;
+                var selectedDate = ReportDatePicker.SelectedDate ?? BusinessDay.Today;
                 string reportDate = selectedDate.ToString("yyyy-MM-dd");
 
                 string description = ExpenseDescriptionTextBox.Text?.Trim() ?? "";
@@ -1855,6 +2076,9 @@ namespace POSGardenia
         {
             try
             {
+                // the list is rebuilt from scratch: keep where it was scrolled to
+                double scrolledTo = OpenBillsScrollViewer.VerticalOffset;
+                double pageScrolledTo = TablesScrollViewer.VerticalOffset;
                 OpenBillsCardsPanel.Children.Clear();
 
                 if (openBills == null || openBills.Count == 0)
@@ -1915,14 +2139,6 @@ namespace POSGardenia
 
                     stack.Children.Add(new TextBlock
                     {
-                        Text = $"Status: {bill.Status}",
-                        FontSize = 14,
-                        Margin = new Thickness(0, 2, 0, 0),
-                        Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139))
-                    });
-
-                    stack.Children.Add(new TextBlock
-                    {
                         Text = $"Total: {bill.TotalAmount:F2}",
                         FontSize = 18,
                         FontWeight = FontWeights.Bold,
@@ -1949,17 +2165,53 @@ namespace POSGardenia
                             Margin = new Thickness(0, 2, 0, 0),
                             Foreground = new SolidColorBrush(Color.FromRgb(194, 65, 12))
                         });
+
+                        if (!string.IsNullOrWhiteSpace(bill.Remark))
+                        {
+                            stack.Children.Add(new TextBlock
+                            {
+                                Text = $"Remark: {bill.Remark}",
+                                FontSize = 14,
+                                FontStyle = FontStyles.Italic,
+                                TextWrapping = TextWrapping.Wrap,
+                                Margin = new Thickness(0, 4, 0, 0),
+                                Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
+                            });
+                        }
                     }
 
                     border.Child = stack;
 
+                    // A finger dragged over a card is a scroll, not a tap: only a press and release in
+                    // (nearly) the same place picks the bill.
+                    Point pressedAt = default;
+                    bool pressed = false;
+
+                    border.PreviewMouseLeftButtonDown += (s, e) =>
+                    {
+                        pressedAt = e.GetPosition(OpenBillsScrollViewer);
+                        pressed = true;
+                    };
+
                     border.MouseLeftButtonUp += (s, e) =>
                     {
+                        if (!pressed)
+                            return;
+                        pressed = false;
+
+                        var releasedAt = e.GetPosition(OpenBillsScrollViewer);
+                        if (Math.Abs(releasedAt.X - pressedAt.X) > 12 || Math.Abs(releasedAt.Y - pressedAt.Y) > 12)
+                            return;
+
                         SelectOpenBillCard(bill);
                     };
 
                     OpenBillsCardsPanel.Children.Add(border);
                 }
+
+                TablesScrollViewer.UpdateLayout();
+                OpenBillsScrollViewer.ScrollToVerticalOffset(scrolledTo);
+                TablesScrollViewer.ScrollToVerticalOffset(pageScrolledTo);
             }
             catch (Exception ex)
             {
@@ -1986,8 +2238,7 @@ namespace POSGardenia
                 decimal total = _billItemRepository.GetBillTotal(selectedBill.Id);
 
                 SelectedTableBillTitleTextBlock.Text = $"Bill No: {selectedBill.VisibleBillNumber} - {tableName}";
-                SelectedTableBillInfoTextBlock.Text =
-                    $"Type: {selectedBill.BillType}    |    Opened At: {selectedBill.CreatedAt}    |    Status: {selectedBill.Status}";
+                SelectedTableBillInfoTextBlock.Text = $"Opened: {selectedBill.CreatedAt}";
 
                 SelectedBillItemsDataGrid.ItemsSource = null;
                 SelectedBillItemsDataGrid.ItemsSource = _billItemRepository.GetByBillIdForDisplay(selectedBill.Id);
@@ -1997,7 +2248,9 @@ namespace POSGardenia
                 decimal paid = _paymentRepository.GetPaidTotalForBill(selectedBill.Id);
                 if (paid > 0)
                 {
-                    SelectedBillPaidDueTextBlock.Text = $"Paid: {paid:F2}    Due: {Math.Max(0, total - paid):F2}    (Partially Paid)";
+                    string billRemark = _billRepository.GetRemark(selectedBill.Id);
+                    SelectedBillPaidDueTextBlock.Text = $"Paid: {paid:F2}    Due: {Math.Max(0, total - paid):F2}    (Partially Paid)"
+                        + (billRemark.Length > 0 ? $"\nRemark: {billRemark}" : "");
                     SelectedBillPaidDueTextBlock.Visibility = Visibility.Visible;
                 }
                 else
@@ -2039,7 +2292,7 @@ namespace POSGardenia
         {
             try
             {
-                ReportDatePicker.SelectedDate = DateTime.Today;
+                ReportDatePicker.SelectedDate = BusinessDay.Today;
             }
             catch (Exception ex)
             {
@@ -2136,6 +2389,7 @@ namespace POSGardenia
                     CashAmount = cash,
                     CardAmount = card,
                     DueAmount = due,
+                    Remark = due > 0 ? _billRepository.GetRemark(billId) : "",
                     Items = items
                 };
             }
@@ -2151,6 +2405,10 @@ namespace POSGardenia
             {
                 _appSettings = _settingsService.Load();
                 KeyboardEnabledCheckBox.IsChecked = _appSettings.UseOnScreenKeyboard;
+                BusinessDay.Configure(_appSettings.BusinessDayEnds);
+                BusinessDayEndsTextBox.Text = BusinessDay.Ends.ToString(@"hh\:mm");
+                CustomerDisplayCheckBox.IsChecked = _appSettings.CustomerDisplayEnabled;
+                AskReceiptCheckBox.IsChecked = _appSettings.AskBeforePrintingReceipt;
 
                 BackupFolderTextBox.Text = _appSettings.BackupFolderPath ?? "";
                 BackupIntervalTextBox.Text = _appSettings.BackupIntervalMinutes.ToString();
@@ -2292,7 +2550,7 @@ namespace POSGardenia
 
             try
             {
-                DateTime date = ReportDatePicker.SelectedDate ?? DateTime.Today;
+                DateTime date = ReportDatePicker.SelectedDate ?? BusinessDay.Today;
                 string filePath;
 
                 string folder = _appSettings?.DailyReportFolderPath ?? "";
@@ -2333,12 +2591,43 @@ namespace POSGardenia
             }
         }
 
+        private void SaveBusinessDay_Click(object sender, RoutedEventArgs e)
+        {
+            if (!RequireAccess(AppPermissions.SettingsReports, "change the time the business day ends"))
+                return;
+
+            try
+            {
+                if (!BusinessDay.TryParse(BusinessDayEndsTextBox.Text, out TimeSpan ends))
+                {
+                    AppMessage.Show("Enter a time between 00:00 and 11:59, for example 05:00.");
+                    return;
+                }
+
+                _appSettings.BusinessDayEnds = ends.ToString(@"hh\:mm");
+                _settingsService.Save(_appSettings);
+                BusinessDay.Configure(_appSettings.BusinessDayEnds);
+                BusinessDayEndsTextBox.Text = _appSettings.BusinessDayEnds;
+
+                // the date boxes start from the business day that is running now
+                ReportDatePicker.SelectedDate = BusinessDay.Today;
+                BillHistoryDatePicker.SelectedDate = BusinessDay.Today;
+                DailyStockDatePicker.SelectedDate = BusinessDay.Today;
+
+                AppMessage.Show($"Saved. The day ends at {_appSettings.BusinessDayEnds}.");
+            }
+            catch (Exception ex)
+            {
+                AppMessage.Show("Failed to save the setting.\n" + ex.Message);
+            }
+        }
+
         private void GenerateTodayReport_Click(object sender, RoutedEventArgs e)
         {
             if (!RequireAccess(AppPermissions.SettingsReports, "change daily report settings"))
                 return;
 
-            GenerateDailyReportForDate(DateTime.Today, showMessage: true);
+            GenerateDailyReportForDate(BusinessDay.Today, showMessage: true);
         }
 
         private void StartDailyReportTimer()
@@ -2385,18 +2674,26 @@ namespace POSGardenia
                     return;
 
                 DateTime now = DateTime.Now;
+                DateTime today = BusinessDay.Of(now);
 
-                if (now.TimeOfDay.Hours == reportTime.Hours &&
-                    now.TimeOfDay.Minutes == reportTime.Minutes)
+                // A new business day (or the computer woke up from sleep): make up any older report that is missing.
+                if (_lastMissedReportCheck != today)
+                    GenerateMissedReports();
+
+                // Yesterday's and today's business day, from the due time on (a report time that passed while the
+                // computer was asleep is made as soon as it is awake). The open day is made once; a day that has
+                // closed is made once more as its final report, so sales after the report time are in it too.
+                foreach (var day in new[] { today.AddDays(-1), today })
                 {
-                    if (_lastDailyReportGeneratedDate.HasValue &&
-                        _lastDailyReportGeneratedDate.Value.Date == now.Date)
-                    {
-                        return;
-                    }
+                    var made = day < today ? _closedDayReportsMade : _openDayReportsMade;
+                    if (made.Contains(day) || now < ReportDueAt(day, reportTime))
+                        continue;
 
-                    GenerateDailyReportForDate(now.Date, showMessage: false);
-                    _lastDailyReportGeneratedDate = now.Date;
+                    GenerateDailyReportForDate(day, showMessage: false);
+
+                    // only counted as done when the file really is there (a USB drive may not be plugged in yet: tried again next minute)
+                    if (_dailyReportService.ReportExists(_appSettings.DailyReportFolderPath, day))
+                        made.Add(day);
                 }
             }
             catch (Exception ex)
@@ -2405,26 +2702,47 @@ namespace POSGardenia
             }
         }
 
-        private void GenerateMissingYesterdayReportIfNeeded()
+        // When the report of a business day is due. A morning time (before 12:00) reports the day that closed
+        // that morning (05:30 -> yesterday's, complete); an afternoon or evening time reports the day still open
+        // (23:50 -> today's, sales after it are added by the refresh at the next start).
+        private static DateTime ReportDueAt(DateTime day, TimeSpan reportTime)
+        {
+            return reportTime < TimeSpan.FromHours(12)
+                ? day.Date.AddDays(1) + reportTime
+                : day.Date + reportTime;
+        }
+
+        // Makes the reports of older business days that were never made (the computer was off or asleep at the
+        // report time). Looks back 31 days and only at days that had bills, payments or expenses.
+        private void GenerateMissedReports()
         {
             try
             {
                 if (_appSettings == null || string.IsNullOrWhiteSpace(_appSettings.DailyReportFolderPath))
                     return;
 
-                DateTime yesterday = DateTime.Today.AddDays(-1);
+                string folder = _appSettings.DailyReportFolderPath;
+                DateTime today = BusinessDay.Today;
+                int made = 0;
 
-                bool exists = _dailyReportService.ReportExists(_appSettings.DailyReportFolderPath, yesterday);
-
-                if (!exists)
+                // yesterday and today are looked after by the schedule (CheckDailyReportSchedule)
+                foreach (var day in _billRepository.GetActivityDates(today.AddDays(-31), today.AddDays(-2)))
                 {
-                    string filePath = _dailyReportService.GenerateDailyReport(_appSettings.DailyReportFolderPath, yesterday);
-                    DailyReportStatusTextBlock.Text = $"Missing yesterday report generated:\n{filePath}";
+                    if (_dailyReportService.ReportExists(folder, day))
+                        continue;
+
+                    _dailyReportService.GenerateDailyReport(folder, day);
+                    made++;
                 }
+
+                _lastMissedReportCheck = today;
+
+                if (made > 0)
+                    DailyReportStatusTextBlock.Text = $"{made} missed daily report(s) generated.";
             }
             catch
             {
-                // do not block app startup
+                // do not block the app; tried again on the next minute tick
             }
         }
 
@@ -2731,47 +3049,6 @@ namespace POSGardenia
             }
         }
 
-        private void CancelCartItem_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                if (CartDataGrid.SelectedItem is not PosCartLine item)
-                {
-                    AppMessage.Show("Select item.");
-                    return;
-                }
-
-                var confirm = AppMessage.Show(
-                    "Cancel selected item?",
-                    "Confirm",
-                    MessageBoxButton.YesNo);
-
-                if (confirm != MessageBoxResult.Yes)
-                    return;
-
-                if (item.IsExistingItem && item.BillItemId.HasValue)
-                {
-                    _billItemRepository.CancelItem(item.BillItemId.Value);
-
-                    if (_currentTargetBillId.HasValue)
-                        LoadBillIntoCart(_currentTargetBillId.Value);
-
-                    RefreshAllOpenBillViews();
-                }
-                else
-                {
-                    _cart.Remove(item);
-                    RefreshCartView();
-                }
-
-                RunBackup(false);
-            }
-            catch (Exception ex)
-            {
-                AppMessage.Show("Failed to cancel item.\n" + ex.Message);
-            }
-        }
-
         private void VoidBill_Click(object sender, RoutedEventArgs e)
         {
             if (!RequireAccess(AppPermissions.TablesVoid, "void bills"))
@@ -2809,7 +3086,7 @@ namespace POSGardenia
         {
             try
             {
-                var selectedDate = BillHistoryDatePicker.SelectedDate ?? DateTime.Today;
+                var selectedDate = BillHistoryDatePicker.SelectedDate ?? BusinessDay.Today;
                 string dateText = selectedDate.ToString("yyyy-MM-dd");
 
                 var bills = _billRepository.GetBillHistoryByDate(dateText);
