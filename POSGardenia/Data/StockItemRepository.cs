@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using POSGardenia.Services;
 using POSGardenia.Models;
 using System;
 using System.Collections.Generic;
@@ -147,7 +148,7 @@ namespace POSGardenia.Data
                 LEFT JOIN StockOpeningCounts oc ON oc.StockItemId = si.Id AND oc.CountDate = @today
                 WHERE si.IsDeleted = 0
                 ORDER BY si.Name;";
-            command.Parameters.AddWithValue("@today", DateTime.Today.ToString("yyyy-MM-dd"));
+            command.Parameters.AddWithValue("@today", BusinessDay.Today.ToString("yyyy-MM-dd"));
 
             using var reader = command.ExecuteReader();
             while (reader.Read())

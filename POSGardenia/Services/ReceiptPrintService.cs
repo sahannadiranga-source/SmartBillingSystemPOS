@@ -33,11 +33,14 @@ namespace POSGardenia.Services
                     throw new Exception("Selected printer was not found.");
 
                 var document = BuildReceiptDocument(receipt);
-                document.PageWidth = 280;
-                document.ColumnWidth = 280;
+                document.PageWidth = PageWidth;
+                document.ColumnWidth = ColumnWidth;
+
+                // as tall as the lines, so no paper is wasted
+                var paginator = PaperFit.Fit(document);
 
                 var writer = PrintQueue.CreateXpsDocumentWriter(printQueue);
-                writer.Write(((IDocumentPaginatorSource)document).DocumentPaginator);
+                writer.Write(paginator);
             }
             catch (Exception ex)
             {
@@ -108,17 +111,20 @@ namespace POSGardenia.Services
             {
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 12,
-                PagePadding = new Thickness(10),
+                // the text column is as wide as the 32-character lines (the dashes), so the header, the items and the
+                // TOTAL / CASH / CARD lines all end at the same right edge
+                PagePadding = new Thickness(10, 2, PageWidth - 10 - ColumnWidth, 2),
                 TextAlignment = TextAlignment.Left
             };
 
             document.Blocks.Add(CreateParagraph(receipt.BusinessName, 18, FontWeights.Bold, TextAlignment.Center));
-            document.Blocks.Add(CreateParagraph("CUSTOMER RECEIPT", 14, FontWeights.Bold, TextAlignment.Center));
             document.Blocks.Add(CreateParagraph("--------------------------------", 12, FontWeights.Normal, TextAlignment.Center));
 
             document.Blocks.Add(CreateParagraph($"Bill No : {receipt.BillNo}"));
-            document.Blocks.Add(CreateParagraph($"Type    : {receipt.BillType}"));
-            document.Blocks.Add(CreateParagraph($"Table   : {receipt.TableName}"));
+            // one line: "Quick Sale" for a quick sale, the table's name for a table bill (the same as Bill Type in History)
+            bool quickSale = string.IsNullOrWhiteSpace(receipt.TableName)
+                || string.Equals(receipt.TableName.Trim(), "Quick Sale", StringComparison.OrdinalIgnoreCase);
+            document.Blocks.Add(CreateParagraph($"Type    : {(quickSale ? "Quick Sale" : receipt.TableName.Trim())}"));
             document.Blocks.Add(CreateParagraph($"Printed : {receipt.PrintedAt:yyyy-MM-dd HH:mm:ss}"));
             document.Blocks.Add(CreateParagraph("--------------------------------"));
 
@@ -133,29 +139,31 @@ namespace POSGardenia.Services
 
             document.Blocks.Add(CreateParagraph("--------------------------------"));
             document.Blocks.Add(CreateParagraph($"TOTAL: {receipt.Total:0.00}", 16, FontWeights.Bold, TextAlignment.Right));
-            document.Blocks.Add(CreateParagraph($"CASH: {receipt.CashAmount:0.00}", 13, FontWeights.Normal, TextAlignment.Right));
-            document.Blocks.Add(CreateParagraph($"CARD: {receipt.CardAmount:0.00}", 13, FontWeights.Normal, TextAlignment.Right));
 
-            if (receipt.ChangeAmount > 0)
-            {
-                document.Blocks.Add(CreateParagraph($"RECEIVED: {receipt.ReceivedAmount:0.00}", 13, FontWeights.Normal, TextAlignment.Right));
-                document.Blocks.Add(CreateParagraph($"CHANGE: {receipt.ChangeAmount:0.00}", 16, FontWeights.Bold, TextAlignment.Right));
-            }
+            // only the ways the customer really paid: CASH, CARD, or both
+            if (receipt.CashAmount > 0)
+                document.Blocks.Add(CreateParagraph($"CASH: {receipt.CashAmount:0.00}", 13, FontWeights.Normal, TextAlignment.Right));
+            if (receipt.CardAmount > 0)
+                document.Blocks.Add(CreateParagraph($"CARD: {receipt.CardAmount:0.00}", 13, FontWeights.Normal, TextAlignment.Right));
 
             if (receipt.DueAmount > 0)
             {
                 document.Blocks.Add(CreateParagraph($"DUE: {receipt.DueAmount:0.00}", 16, FontWeights.Bold, TextAlignment.Right));
                 document.Blocks.Add(CreateParagraph("*** PARTIALLY PAID ***", 13, FontWeights.Bold, TextAlignment.Center));
-            }
 
-            document.Blocks.Add(CreateParagraph("--------------------------------", 12, FontWeights.Normal, TextAlignment.Center));
-            document.Blocks.Add(CreateParagraph("Thank you!", 14, FontWeights.Bold, TextAlignment.Center));
+                if (!string.IsNullOrWhiteSpace(receipt.Remark))
+                    document.Blocks.Add(CreateParagraph($"Remark: {receipt.Remark.Trim()}", 12, FontWeights.Normal, TextAlignment.Left));
+            }
 
             return document;
         }
 
         // Characters across one receipt line (the dashes are this long too).
         public const int LineWidth = 32;
+
+        // The paper is 280 wide; the text column is 216: 32 characters of the 12-size font, with a little to spare.
+        private const double PageWidth = 280;
+        private const double ColumnWidth = 216;
 
         // One item as receipt lines: the full name (wrapped, never cut off) and the amount at the right.
         // More than one of it adds "2 x 140.00" so the price is shown once, only where it says something new.
@@ -239,7 +247,7 @@ namespace POSGardenia.Services
                 FontSize = fontSize,
                 FontWeight = fontWeight ?? FontWeights.Normal,
                 TextAlignment = alignment,
-                Margin = new Thickness(0, 2, 0, 2)
+                Margin = new Thickness(0, 1, 0, 1)
             };
         }
     }

@@ -9,6 +9,7 @@
         public string Status { get; set; } = "";
         public decimal TotalAmount { get; set; }
         public decimal PaidAmount { get; set; }
+        public string Remark { get; set; } = "";
 
         public decimal DueAmount => System.Math.Max(0, TotalAmount - PaidAmount);
         public bool IsPartiallyPaid => PaidAmount > 0;
@@ -28,15 +29,11 @@
             }
         }
 
-        public string DisplayText
-        {
-            get
-            {
-                var tableText = string.IsNullOrWhiteSpace(TableName) ? "Quick Sale" : TableName;
-                var text = $"Bill No: {VisibleBillNumber} | Table: {tableText} | Type: {BillType}";
-                return IsPartiallyPaid ? $"{text} | Due: {DueAmount:F2}" : text;
-            }
-        }
+        // "Quick Sale", or the table's name for a table bill (the same as History and the receipt).
+        public string TypeText => BillType == "TABLE" && !string.IsNullOrWhiteSpace(TableName) ? TableName : "Quick Sale";
+
+        // The open-bill list in the POS cart: only the bill number and its type.
+        public string DisplayText => $"{VisibleBillNumber} | {TypeText}";
 
         public string CardTitle
         {
@@ -47,6 +44,7 @@
             }
         }
 
-        public string CardSubTitle => $"Bill No: {VisibleBillNumber} • {BillType}";
+        // the card's title already says the type (the table's name or "Quick Sale")
+        public string CardSubTitle => $"Bill No: {VisibleBillNumber}";
     }
 }

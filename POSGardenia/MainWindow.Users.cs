@@ -23,10 +23,15 @@ namespace POSGardenia
         // Handlers are attached here (not in XAML) so nothing fires during InitializeComponent.
         private void InitAccounts()
         {
+            // the version is in the window title and on the sign-in card
+            Title = $"POSGardenia {AppInfo.Version}";
+            LoginVersionTextBlock.Text = AppInfo.VersionText;
+
             BuildPermissionBoxes();
 
             SizeChanged += (_, _) => UpdateUserBadgeLayout();
 
+            LoginOverlay.PreviewKeyDown += LoginOverlay_PreviewKeyDown;
             LoginButton.Click += LoginButton_Click;
             LogoutButton.Click += LogoutButton_Click;
 
@@ -55,6 +60,7 @@ namespace POSGardenia
         private void ShowLogin()
         {
             _currentUser = null;
+            UpdateCustomerDisplay();
             _setupMode = !_userService.HasUsers();
 
             LoginTitleTextBlock.Text = _setupMode ? "Create the administrator account" : "Sign in";
@@ -77,6 +83,24 @@ namespace POSGardenia
 
             Dispatcher.BeginInvoke(new Action(() =>
                 (_setupMode ? SetupFullNameTextBox : LoginUsernameTextBox).Focus()), DispatcherPriority.Background);
+        }
+
+        // Enter moves to the next field; Enter in the last field signs in (the Sign In button is the default button).
+        private void LoginOverlay_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key != System.Windows.Input.Key.Enter)
+                return;
+
+            Control[] fields = _setupMode
+                ? new Control[] { SetupFullNameTextBox, SetupUsernameTextBox, SetupPasswordBox, SetupPasswordConfirmBox }
+                : new Control[] { LoginUsernameTextBox, LoginPasswordBox };
+
+            int position = Array.IndexOf(fields, System.Windows.Input.Keyboard.FocusedElement);
+            if (position < 0 || position == fields.Length - 1)
+                return;
+
+            e.Handled = true;
+            fields[position + 1].Focus();
         }
 
         private void LoginButton_Click(object sender, RoutedEventArgs e)
@@ -121,6 +145,7 @@ namespace POSGardenia
         private void SignedIn(AppUser user)
         {
             _currentUser = user;
+            UpdateCustomerDisplay();
 
             LoginOverlay.Visibility = Visibility.Collapsed;
             MainTabControl.IsEnabled = true;
@@ -161,18 +186,38 @@ namespace POSGardenia
             UpdateUserBadgeLayout();
         }
 
-        // A wide window shows the whole name and the Admin / Staff pill; a narrow one trims both so the badge
-        // never covers the tabs.
+        // The bar sits at the right end of the tab strip, which is about 830 wide. A wide window shows the greeting,
+        // the whole name and the Admin / Staff pill; a medium one drops the pill and trims the name; a narrow one
+        // keeps only the initials and Log out. So the bar never covers the tabs.
         private void UpdateUserBadgeLayout()
         {
-            bool wide = ActualWidth >= 1300;
-            UserRolePill.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
-            UserNameTextBlock.MaxWidth = wide ? 280 : 170;
+            double width = ActualWidth;
+            bool full = width >= 1500;
+            bool medium = width >= 1200;
+
+            UserRolePill.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+            UserTextPanel.Visibility = medium ? Visibility.Visible : Visibility.Collapsed;
+            UserNameTextBlock.MaxWidth = full ? 260 : 150;
         }
 
         // Shows only the tabs this person may open. keepTab = stay where they are if that tab is still allowed.
         private void ApplyAccess(AppUser user, bool keepTab)
         {
+            // clearing the test data is for administrators only
+            TestDataCard.Visibility = user.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
+
+            // deleting bills for good is for administrators only
+            DeleteBillButton.Visibility = user.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
+
+            // the stock link of a product is shown only to those allowed to set it
+            var trackStock = user.Can(AppPermissions.ProductsTrackStock) ? Visibility.Visible : Visibility.Collapsed;
+            TrackStockHintTextBlock.Visibility = trackStock;
+            TrackStockPanel.Visibility = trackStock;
+
+            // a half-filled form must not pass from one person to the next
+            if (!keepTab)
+                ClearProductForm();
+
             void Set(TabItem tab, string key) =>
                 tab.Visibility = AccessMap.CanSee(user, key) ? Visibility.Visible : Visibility.Collapsed;
 
@@ -198,7 +243,7 @@ namespace POSGardenia
             ReportDatePicker.IsEnabled = anyDate;
             if (!anyDate)
             {
-                ReportDatePicker.SelectedDate = DateTime.Today;
+                ReportDatePicker.SelectedDate = BusinessDay.Today;
                 LoadReports();
             }
 

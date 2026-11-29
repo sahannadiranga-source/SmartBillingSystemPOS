@@ -128,7 +128,7 @@ namespace POSGardenia.Services
             return _stockService.CreateStockItem(
                 connection, transaction,
                 new StockItem { Name = name, CategoryId = categoryId, TrackingUnit = unit.Trim() },
-                0, DateTime.Today);
+                0, BusinessDay.Today);
         }
     }
 }

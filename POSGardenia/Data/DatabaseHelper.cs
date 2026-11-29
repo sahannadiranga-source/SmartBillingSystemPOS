@@ -13,6 +13,9 @@ namespace POSGardenia.Data
                 ? overrideDir
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "POSGardenia");
 
+        // The one folder for everything the app keeps: database, settings, and the local backup copies.
+        public static string DataFolder => DbFolder;
+
         private static readonly string DbPath =
             Path.Combine(DbFolder, "posgardenia.db");
 
@@ -46,6 +49,13 @@ namespace POSGardenia.Data
                 {
                     alterBills2.CommandText = "ALTER TABLE Bills ADD COLUMN DailyBillNumber INTEGER NULL;";
                     try { alterBills2.ExecuteNonQuery(); } catch { }
+                }
+
+                // An optional note written when a bill is only partly paid (who owes it, when it will be paid...).
+                using (var alterBills3 = connection.CreateCommand())
+                {
+                    alterBills3.CommandText = "ALTER TABLE Bills ADD COLUMN Remark TEXT NULL;";
+                    try { alterBills3.ExecuteNonQuery(); } catch { }
                 }
 
                 // IsDeleted is separate from IsActive: a deactivated row is hidden from
@@ -328,8 +338,8 @@ namespace POSGardenia.Data
                 }
 
                 // Colour of a category's product buttons on the POS. When the column is first added, beer
-                // categories start yellow and cigarette categories light red; the owner can change any
-                // category's colour on the Categories page. Blank = automatic (kitchen green, otherwise blue).
+                // categories start yellow and cigarette categories red; the owner can change any
+                // category's colour on the Categories page. Blank = automatic (kitchen teal, otherwise blue).
                 bool addedColorColumn = false;
                 using (var alterCategoriesColor = connection.CreateCommand())
                 {
@@ -342,7 +352,7 @@ namespace POSGardenia.Data
                     using var presetColors = connection.CreateCommand();
                     presetColors.CommandText = @"
                         UPDATE Categories SET ButtonColor = 'Yellow' WHERE IsKitchenItem = 0 AND LOWER(Name) LIKE '%beer%';
-                        UPDATE Categories SET ButtonColor = 'Light red' WHERE IsKitchenItem = 0 AND (LOWER(Name) LIKE '%cig%' OR LOWER(Name) LIKE '%tobacco%');";
+                        UPDATE Categories SET ButtonColor = 'Red' WHERE IsKitchenItem = 0 AND (LOWER(Name) LIKE '%cig%' OR LOWER(Name) LIKE '%tobacco%');";
                     try { presetColors.ExecuteNonQuery(); } catch { }
                 }
 

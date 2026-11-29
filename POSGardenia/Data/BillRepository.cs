@@ -39,7 +39,8 @@ namespace POSGardenia.Data
             List<BillItem> billItems,
             string paymentMethod,
             decimal amount,
-            DateTime paidAt)
+            DateTime paidAt,
+            string? remark = null)
         {
             try
             {
@@ -67,7 +68,7 @@ namespace POSGardenia.Data
                 }
 
                 decimal total = GetBillTotal(connection, transaction, billId);
-                var (paid, due) = ApplyPayment(connection, transaction, billId, total, paymentMethod, amount, paidAt);
+                var (paid, due) = ApplyPayment(connection, transaction, billId, total, paymentMethod, amount, paidAt, remark);
 
                 transaction.Commit();
                 return (billId, total, paid, due);
@@ -83,7 +84,8 @@ namespace POSGardenia.Data
             List<BillItem> newBillItems,
             string paymentMethod,
             decimal amount,
-            DateTime paidAt)
+            DateTime paidAt,
+            string? remark = null)
         {
             try
             {
@@ -109,7 +111,7 @@ namespace POSGardenia.Data
                 }
 
                 decimal total = GetBillTotal(connection, transaction, billId);
-                var (paid, due) = ApplyPayment(connection, transaction, billId, total, paymentMethod, amount, paidAt);
+                var (paid, due) = ApplyPayment(connection, transaction, billId, total, paymentMethod, amount, paidAt, remark);
 
                 transaction.Commit();
                 return (total, paid, due);
@@ -129,7 +131,8 @@ namespace POSGardenia.Data
             decimal total,
             string paymentMethod,
             decimal amount,
-            DateTime paidAt)
+            DateTime paidAt,
+            string? remark = null)
         {
             decimal alreadyPaid = GetPaidTotal(connection, transaction, billId);
             decimal dueBefore = total - alreadyPaid;
@@ -156,6 +159,16 @@ namespace POSGardenia.Data
             {
                 SettleBill(connection, transaction, billId);
                 due = 0;
+            }
+            else if (!string.IsNullOrWhiteSpace(remark))
+            {
+                // only a partly paid bill carries a remark; a newer remark replaces the older one
+                using var remarkCommand = connection.CreateCommand();
+                remarkCommand.Transaction = transaction;
+                remarkCommand.CommandText = "UPDATE Bills SET Remark = @remark WHERE Id = @billId;";
+                remarkCommand.Parameters.AddWithValue("@remark", remark.Trim());
+                remarkCommand.Parameters.AddWithValue("@billId", billId);
+                remarkCommand.ExecuteNonQuery();
             }
 
             return (paid, due);
@@ -237,12 +250,13 @@ namespace POSGardenia.Data
             ), 0) as TotalAmount,
             IFNULL(b.BillDate, '') as BillDate,
             IFNULL(b.DailyBillNumber, 0) as DailyBillNumber,
-            (SELECT IFNULL(SUM(pay.Amount), 0) FROM Payments pay WHERE pay.BillId = b.Id) as PaidAmount
+            (SELECT IFNULL(SUM(pay.Amount), 0) FROM Payments pay WHERE pay.BillId = b.Id) as PaidAmount,
+            IFNULL(b.Remark, '') as Remark
         FROM Bills b
         LEFT JOIN DiningTables dt ON b.DiningTableId = dt.Id
         LEFT JOIN BillItems bi ON b.Id = bi.BillId
         WHERE b.Status = 'OPEN'
-        GROUP BY b.Id, b.BillType, dt.TableName, b.CreatedAt, b.Status, b.BillDate, b.DailyBillNumber
+        GROUP BY b.Id, b.BillType, dt.TableName, b.CreatedAt, b.Status, b.BillDate, b.DailyBillNumber, b.Remark
         ORDER BY b.Id DESC;";
 
             using var reader = command.ExecuteReader();
@@ -258,11 +272,54 @@ namespace POSGardenia.Data
                     TotalAmount = reader.GetDecimal(5),
                     BillDate = reader.GetString(6),
                     DailyBillNumber = reader.GetInt32(7),
-                    PaidAmount = reader.GetDecimal(8)
+                    PaidAmount = reader.GetDecimal(8),
+                    Remark = reader.GetString(9)
                 });
             }
 
             return bills;
+        }
+
+        // The business days between from and to (both included) on which anything happened: a bill was opened,
+        // a payment was taken or an expense was written. Used to find daily reports that were never made.
+        public List<DateTime> GetActivityDates(DateTime from, DateTime to)
+        {
+            var days = new List<DateTime>();
+
+            using var connection = DatabaseHelper.GetConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = $@"
+                SELECT {BusinessDay.Sql("CreatedAt")} FROM Bills WHERE {BusinessDay.Sql("CreatedAt")} BETWEEN @from AND @to
+                UNION
+                SELECT {BusinessDay.Sql("PaidAt")} FROM Payments WHERE {BusinessDay.Sql("PaidAt")} BETWEEN @from AND @to
+                UNION
+                SELECT date(ExpenseDate) FROM Expenses WHERE date(ExpenseDate) BETWEEN @from AND @to
+                ORDER BY 1;";
+            command.Parameters.AddWithValue("@from", from.ToString("yyyy-MM-dd"));
+            command.Parameters.AddWithValue("@to", to.ToString("yyyy-MM-dd"));
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (!reader.IsDBNull(0) && DateTime.TryParse(reader.GetString(0), out var day))
+                    days.Add(day.Date);
+            }
+
+            return days;
+        }
+
+        // The remark written when the bill was last partly paid ("" = none).
+        public string GetRemark(int billId)
+        {
+            using var connection = DatabaseHelper.GetConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT IFNULL(Remark, '') FROM Bills WHERE Id = @id;";
+            command.Parameters.AddWithValue("@id", billId);
+            return command.ExecuteScalar() as string ?? "";
         }
 
         public string GetVisibleBillNumber(int billId)
@@ -349,7 +406,7 @@ namespace POSGardenia.Data
                     }
 
                     foreach (var itemId in itemIds)
-                        _stockService.ReverseSale(connection, transaction, itemId, DateTime.Today);
+                        _stockService.ReverseSale(connection, transaction, itemId, BusinessDay.Today);
                 }
 
                 transaction.Commit();
@@ -418,7 +475,7 @@ namespace POSGardenia.Data
             int billItemId = Convert.ToInt32(command.ExecuteScalar());
 
             if (status == "ACTIVE")
-                _stockService.RecordSale(connection, transaction, billItemId, billItem.ProductId, billItem.Quantity, DateTime.Today);
+                _stockService.RecordSale(connection, transaction, billItemId, billItem.ProductId, billItem.Quantity, BusinessDay.Today);
         }
 
         private void InsertPayment(
@@ -498,8 +555,9 @@ namespace POSGardenia.Data
 
         private string GetBillDate(DateTime createdAt)
         {
-            var date = createdAt == default ? DateTime.Now : createdAt;
-            return date.ToString("yyyy-MM-dd");
+            // the business day, so a bill opened at 01:30 is still part of the evening before (and keeps counting its numbers)
+            var moment = createdAt == default ? DateTime.Now : createdAt;
+            return BusinessDay.Of(moment).ToString("yyyy-MM-dd");
         }
 
         private const string BillHistorySelectSql = @"
@@ -515,7 +573,8 @@ namespace POSGardenia.Data
                 IFNULL((SELECT SUM(pay.Amount) FROM Payments pay WHERE pay.BillId = b.Id AND pay.PaymentMethod = 'CARD'), 0) AS CardAmount,
                 IFNULL((SELECT MAX(pay.PaidAt) FROM Payments pay WHERE pay.BillId = b.Id), '') AS PaidAt,
                 IFNULL((SELECT SUM(bi.UnitPrice * bi.Quantity) FROM BillItems bi WHERE bi.BillId = b.Id AND bi.Status = 'ACTIVE'), 0) AS TotalAmount,
-                IFNULL((SELECT SUM(pay.Amount) FROM Payments pay WHERE pay.BillId = b.Id), 0) AS PaidAmount
+                IFNULL((SELECT SUM(pay.Amount) FROM Payments pay WHERE pay.BillId = b.Id), 0) AS PaidAmount,
+                IFNULL(b.Remark, '') AS Remark
             FROM Bills b
             LEFT JOIN DiningTables dt ON b.DiningTableId = dt.Id ";
 
@@ -558,6 +617,7 @@ namespace POSGardenia.Data
                 PaidAt = reader.GetString(9),
                 TotalAmount = total,
                 DueAmount = due,
+                Remark = reader.GetString(12),
                 PaymentStatus = paymentStatus
             };
         }
@@ -572,12 +632,12 @@ namespace POSGardenia.Data
                 connection.Open();
 
                 using var command = connection.CreateCommand();
-                command.CommandText = BillHistorySelectSql + @"
-            WHERE date(b.CreatedAt) = date(@reportDate)
+                command.CommandText = BillHistorySelectSql + $@"
+            WHERE {BusinessDay.Sql("b.CreatedAt")} = date(@reportDate)
                OR EXISTS (
                     SELECT 1 FROM Payments pay
                     WHERE pay.BillId = b.Id
-                      AND date(pay.PaidAt) = date(@reportDate)
+                      AND {BusinessDay.Sql("pay.PaidAt")} = date(@reportDate)
                )
             ORDER BY b.Id DESC;";
 

@@ -1,4 +1,5 @@
 ﻿using POSGardenia.Models;
+using POSGardenia.Services;
 using System;
 using System.Collections.Generic;
 
@@ -86,10 +87,10 @@ namespace POSGardenia.Data
             connection.Open();
 
             using var command = connection.CreateCommand();
-            command.CommandText = @"
+            command.CommandText = $@"
         SELECT IFNULL(SUM(Amount), 0)
         FROM Payments
-        WHERE date(PaidAt) = date('now', 'localtime');";
+        WHERE {BusinessDay.Sql("PaidAt")} = {BusinessDay.SqlToday};";
 
             var result = command.ExecuteScalar();
             return Convert.ToDecimal(result);
@@ -101,10 +102,10 @@ namespace POSGardenia.Data
             connection.Open();
 
             using var command = connection.CreateCommand();
-            command.CommandText = @"
+            command.CommandText = $@"
         SELECT COUNT(DISTINCT BillId)
         FROM Payments
-        WHERE date(PaidAt) = date('now', 'localtime');";
+        WHERE {BusinessDay.Sql("PaidAt")} = {BusinessDay.SqlToday};";
 
             var result = command.ExecuteScalar();
             return Convert.ToInt32(result);
@@ -118,11 +119,11 @@ namespace POSGardenia.Data
                 connection.Open();
 
                 using var command = connection.CreateCommand();
-                command.CommandText = @"
+                command.CommandText = $@"
             SELECT IFNULL(SUM(Amount), 0)
             FROM Payments
-            WHERE date(PaidAt) >= date(@fromDate)
-              AND date(PaidAt) <= date(@toDate);";
+            WHERE {BusinessDay.Sql("PaidAt")} >= date(@fromDate)
+              AND {BusinessDay.Sql("PaidAt")} <= date(@toDate);";
 
                 command.Parameters.AddWithValue("@fromDate", fromDate);
                 command.Parameters.AddWithValue("@toDate", toDate);
@@ -144,11 +145,11 @@ namespace POSGardenia.Data
                 connection.Open();
 
                 using var command = connection.CreateCommand();
-                command.CommandText = @"
+                command.CommandText = $@"
             SELECT COUNT(DISTINCT BillId)
             FROM Payments
-            WHERE date(PaidAt) >= date(@fromDate)
-              AND date(PaidAt) <= date(@toDate);";
+            WHERE {BusinessDay.Sql("PaidAt")} >= date(@fromDate)
+              AND {BusinessDay.Sql("PaidAt")} <= date(@toDate);";
 
                 command.Parameters.AddWithValue("@fromDate", fromDate);
                 command.Parameters.AddWithValue("@toDate", toDate);
@@ -170,10 +171,10 @@ namespace POSGardenia.Data
                 connection.Open();
 
                 using var command = connection.CreateCommand();
-                command.CommandText = @"
+                command.CommandText = $@"
             SELECT IFNULL(SUM(Amount), 0)
             FROM Payments
-            WHERE date(PaidAt) = date(@reportDate);";
+            WHERE {BusinessDay.Sql("PaidAt")} = date(@reportDate);";
 
                 command.Parameters.AddWithValue("@reportDate", reportDate);
 
@@ -194,10 +195,10 @@ namespace POSGardenia.Data
                 connection.Open();
 
                 using var command = connection.CreateCommand();
-                command.CommandText = @"
+                command.CommandText = $@"
             SELECT COUNT(DISTINCT BillId)
             FROM Payments
-            WHERE date(PaidAt) = date(@reportDate);";
+            WHERE {BusinessDay.Sql("PaidAt")} = date(@reportDate);";
 
                 command.Parameters.AddWithValue("@reportDate", reportDate);
 
@@ -220,13 +221,13 @@ namespace POSGardenia.Data
                 connection.Open();
 
                 using var command = connection.CreateCommand();
-                command.CommandText = @"
+                command.CommandText = $@"
             SELECT 
                 PaymentMethod,
                 IFNULL(SUM(Amount), 0) AS TotalAmount,
                 COUNT(DISTINCT BillId) AS BillCount
             FROM Payments
-            WHERE date(PaidAt) = date(@reportDate)
+            WHERE {BusinessDay.Sql("PaidAt")} = date(@reportDate)
             GROUP BY PaymentMethod
             ORDER BY PaymentMethod;";
 

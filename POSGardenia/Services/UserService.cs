@@ -216,12 +216,7 @@ namespace POSGardenia.Services
         {
             if (string.IsNullOrWhiteSpace(input.FullName))
                 throw new Exception("Enter the full name.");
-            if (string.IsNullOrWhiteSpace(input.NicNumber))
-                throw new Exception("Enter the NIC / ID number.");
-            if (string.IsNullOrWhiteSpace(input.Phone))
-                throw new Exception("Enter the phone number.");
-            if (string.IsNullOrWhiteSpace(input.Address))
-                throw new Exception("Enter the address.");
+            // NIC / ID number, phone and address are optional
 
             if (!string.IsNullOrWhiteSpace(input.Email) && !input.Email.Contains('@'))
                 throw new Exception("Email: enter a valid address, or leave it blank.");

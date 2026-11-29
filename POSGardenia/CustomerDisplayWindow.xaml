@@ -1,0 +1,136 @@
+<Window x:Class="POSGardenia.CustomerDisplayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="POSGardenia - Customer display"
+        Icon="pack://application:,,,/POSGardenia;component/Assets/app.ico"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        Background="#FF0F172A"
+        Focusable="False"
+        IsHitTestVisible="False"
+        Cursor="None">
+
+    <!-- Designed at 1280 x 720 and scaled to whatever the second screen is. -->
+    <Viewbox Stretch="Uniform">
+        <Grid Width="1280" Height="720" Background="White">
+
+            <!-- WELCOME: nothing in the cart -->
+            <Grid x:Name="WelcomePanel" Background="#FF0F172A">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <Image Source="pack://application:,,,/POSGardenia;component/Assets/logo.png" Width="260" Height="260"/>
+                    <TextBlock Text="Welcome" Foreground="White" FontSize="64" FontWeight="Bold"
+                               HorizontalAlignment="Center" Margin="0,24,0,0"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- THE ORDER: items and total -->
+            <Grid x:Name="OrderPanel" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="92"/>
+                    <RowDefinition Height="46"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Background="#FF0F172A">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="28,0,0,0">
+                        <Image Source="pack://application:,,,/POSGardenia;component/Assets/logo.png" Width="68" Height="68"/>
+                        <TextBlock Text="Gardenia Restaurant" Foreground="White" FontSize="34" FontWeight="Bold"
+                                   VerticalAlignment="Center" Margin="18,0,0,0"/>
+                    </StackPanel>
+                </Grid>
+
+                <Grid Grid.Row="1" Background="#FFE2E8F0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="170"/>
+                        <ColumnDefinition Width="200"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Item" Margin="28,0,0,0" VerticalAlignment="Center" FontSize="22" FontWeight="SemiBold" Foreground="#FF475569"/>
+                    <TextBlock Grid.Column="1" Text="Qty" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="22" FontWeight="SemiBold" Foreground="#FF475569"/>
+                    <TextBlock Grid.Column="2" Text="Price" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="22" FontWeight="SemiBold" Foreground="#FF475569"/>
+                    <TextBlock Grid.Column="3" Text="Amount" Margin="0,0,28,0" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="22" FontWeight="SemiBold" Foreground="#FF475569"/>
+                </Grid>
+
+                <ScrollViewer x:Name="ItemsScroll" Grid.Row="2" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="ItemsList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="#FFE2E8F0" BorderThickness="0,0,0,1" MinHeight="62">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="170"/>
+                                            <ColumnDefinition Width="200"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Name}" Margin="28,8,12,8" VerticalAlignment="Center"
+                                                   FontSize="30" FontWeight="SemiBold" Foreground="#FF0F172A" TextWrapping="Wrap"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Qty}" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontSize="30" Foreground="#FF0F172A"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Price}" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontSize="30" Foreground="#FF475569"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding Amount}" Margin="0,0,28,0" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontSize="30" FontWeight="Bold" Foreground="#FF0F172A"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <Border Grid.Row="3" Background="#FFF1F5F9" BorderBrush="#FF1F6FEB" BorderThickness="0,4,0,0" Padding="28,10">
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock Text="TOTAL" VerticalAlignment="Center" FontSize="38" FontWeight="SemiBold" Foreground="#FF475569"/>
+                            <TextBlock x:Name="TotalText" Text="0.00" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="80" FontWeight="Bold" Foreground="#FF1F6FEB"/>
+                        </Grid>
+                        <Grid x:Name="BalanceRow" Visibility="Collapsed" Margin="0,2,0,0">
+                            <TextBlock x:Name="PaidText" VerticalAlignment="Center" FontSize="28" Foreground="#FF475569"/>
+                            <TextBlock x:Name="DueText" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="34" FontWeight="Bold" Foreground="#FFC2410C"/>
+                        </Grid>
+                        <Border x:Name="ChangeRow" Visibility="Collapsed" Background="#FFEAF7EF" BorderBrush="#FF16A34A" BorderThickness="2"
+                                CornerRadius="12" Padding="18,4" Margin="0,8,0,0">
+                            <Grid>
+                                <TextBlock x:Name="ReceivedText" VerticalAlignment="Center" FontSize="32" Foreground="#FF166534"/>
+                                <TextBlock x:Name="ChangeText" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           FontSize="48" FontWeight="Bold" Foreground="#FF166534"/>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- AFTER PAYMENT -->
+            <Grid x:Name="ThanksPanel" Visibility="Collapsed" Background="#FF0F172A">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MinWidth="720">
+                    <Image Source="pack://application:,,,/POSGardenia;component/Assets/logo.png" Width="170" Height="170"/>
+                    <TextBlock Text="Thank you" Foreground="White" FontSize="64" FontWeight="Bold"
+                               HorizontalAlignment="Center" Margin="0,16,0,24"/>
+                    <Grid>
+                        <TextBlock Text="Total" Foreground="#FFCBD5E1" FontSize="38"/>
+                        <TextBlock x:Name="ThanksTotalText" HorizontalAlignment="Right" Foreground="White" FontSize="46" FontWeight="Bold"/>
+                    </Grid>
+                    <Grid x:Name="ThanksReceivedRow" Margin="0,8,0,0">
+                        <TextBlock Text="Received" Foreground="#FFCBD5E1" FontSize="38"/>
+                        <TextBlock x:Name="ThanksReceivedText" HorizontalAlignment="Right" Foreground="White" FontSize="46" FontWeight="Bold"/>
+                    </Grid>
+                    <Grid x:Name="ThanksChangeRow" Margin="0,8,0,0">
+                        <TextBlock Text="Change" Foreground="#FF86EFAC" FontSize="48" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="ThanksChangeText" HorizontalAlignment="Right" Foreground="#FF86EFAC" FontSize="64" FontWeight="Bold"/>
+                    </Grid>
+                    <Grid x:Name="ThanksDueRow" Margin="0,8,0,0">
+                        <TextBlock Text="Balance due" Foreground="#FFFDBA74" FontSize="38"/>
+                        <TextBlock x:Name="ThanksDueText" HorizontalAlignment="Right" Foreground="#FFFDBA74" FontSize="46" FontWeight="Bold"/>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Viewbox>
+</Window>

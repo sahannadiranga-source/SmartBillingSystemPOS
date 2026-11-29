@@ -21,13 +21,15 @@ namespace POSGardenia
         // Handlers are attached here (not in XAML) so nothing fires during InitializeComponent.
         private void WireInventoryControls()
         {
-            DailyStockDatePicker.SelectedDate = DateTime.Today;
+            DailyStockDatePicker.SelectedDate = BusinessDay.Today;
 
             foreach (var grid in new[] { DailyStockDataGrid, StockItemsDataGrid })
                 grid.AutoGeneratingColumn += StockGrid_AutoGeneratingColumn;
 
             ProductsDataGrid.AutoGeneratingColumn += ProductsGrid_AutoGeneratingColumn;
             BillHistoryDataGrid.AutoGeneratingColumn += BillHistoryGrid_AutoGeneratingColumn;
+            BillHistoryItemsDataGrid.AutoGeneratingColumn += BillItemsGrid_AutoGeneratingColumn;
+            SelectedBillItemsDataGrid.AutoGeneratingColumn += TablesItemsGrid_AutoGeneratingColumn;
             ExpensesDataGrid.AutoGeneratingColumn += HideNonBrowsableColumns;
             ExpensesDataGrid.LoadingRow += ExpensesDataGrid_LoadingRow;
             ItemSalesReportDataGrid.AutoGeneratingColumn += ItemSalesGrid_AutoGeneratingColumn;
@@ -72,6 +74,50 @@ namespace POSGardenia
 
             if (e.PropertyName == nameof(BillHistoryDisplay.PaymentStatus))
                 e.Column.Header = "Status";
+            else if (e.PropertyName == nameof(BillHistoryDisplay.BillTypeText))
+                e.Column.Header = "Bill Type";
+        }
+
+        // The items of a bill (History and Tables): what was sold and for how much. The id, the line status and the
+        // kitchen flag are for the program, not the user.
+        private static void BillItemsGrid_AutoGeneratingColumn(object? sender, DataGridAutoGeneratingColumnEventArgs e)
+        {
+            if (e.PropertyName is nameof(BillItemDisplay.Id) or nameof(BillItemDisplay.Status) or nameof(BillItemDisplay.IsKitchenPrinted))
+                e.Cancel = true;
+        }
+
+        // Tables: the bill's items read like the POS cart - Item (whole name), Price, Qty, Total.
+        private static void TablesItemsGrid_AutoGeneratingColumn(object? sender, DataGridAutoGeneratingColumnEventArgs e)
+        {
+            BillItemsGrid_AutoGeneratingColumn(sender, e);
+            if (e.Cancel || e.Column is not DataGridTextColumn column || column.Binding is not Binding binding)
+                return;
+
+            switch (e.PropertyName)
+            {
+                case nameof(BillItemDisplay.ProductName):
+                    column.Header = "Item";
+                    column.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
+                    var wrap = new Style(typeof(TextBlock));
+                    wrap.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap));
+                    column.ElementStyle = wrap;
+                    break;
+                case nameof(BillItemDisplay.UnitPrice):
+                    column.Header = "Price";
+                    column.Width = 120;
+                    binding.StringFormat = "F2";
+                    break;
+                case nameof(BillItemDisplay.Quantity):
+                    column.Header = "Qty";
+                    column.Width = 80;
+                    binding.StringFormat = "0.##";
+                    break;
+                case nameof(BillItemDisplay.LineTotal):
+                    column.Header = "Total";
+                    column.Width = 130;
+                    binding.StringFormat = "F2";
+                    break;
+            }
         }
 
         private static void ProductsGrid_AutoGeneratingColumn(object? sender, DataGridAutoGeneratingColumnEventArgs e)
@@ -203,7 +249,7 @@ namespace POSGardenia
         // Daily Stock
         // -----------------------------
 
-        private DateTime SelectedStockDate => DailyStockDatePicker.SelectedDate ?? DateTime.Today;
+        private DateTime SelectedStockDate => DailyStockDatePicker.SelectedDate ?? BusinessDay.Today;
 
         private void RefreshDailyStock_Click(object sender, RoutedEventArgs e) => RefreshDailyStock();
 
@@ -308,9 +354,9 @@ namespace POSGardenia
                 }
 
                 if (total.HasValue)
-                    _stockService.SaveOpeningCount(row.Id, DateTime.Today, total.Value);
+                    _stockService.SaveOpeningCount(row.Id, BusinessDay.Today, total.Value);
                 else if (row.Counted.HasValue)
-                    _stockService.ClearOpeningCount(row.Id, DateTime.Today);
+                    _stockService.ClearOpeningCount(row.Id, BusinessDay.Today);
                 else
                     return;
 
@@ -369,7 +415,7 @@ namespace POSGardenia
                     purchase = paid;
                 }
 
-                _stockService.ReceiveStock(item.Id, quantity, note, DateTime.Today, purchase);
+                _stockService.ReceiveStock(item.Id, quantity, note, BusinessDay.Today, purchase);
 
                 StockAddQuantityTextBox.Clear();
                 StockAddCostTextBox.Clear();
