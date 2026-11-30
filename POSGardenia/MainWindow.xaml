@@ -1452,6 +1452,7 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
                             <TextBlock Text="Printer Settings"
@@ -1586,7 +1587,57 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border x:Name="TestDataCard" Grid.Row="10"
+                            <Border Grid.Row="10"
+                                Background="#FFF8FAFC"
+                                BorderBrush="{StaticResource BorderBrushSoft}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14"
+                                Margin="0,16,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Telegram Reports (owner)"
+                                               FontSize="20"
+                                               FontWeight="Bold"
+                                               Margin="0,0,0,14"/>
+                                    <WrapPanel>
+                                        <!-- the grey hint lies over the box while it is empty -->
+                                        <Grid>
+                                            <PasswordBox x:Name="TelegramTokenBox" Width="420" VerticalContentAlignment="Center"
+                                                         PasswordChanged="TelegramTokenBox_PasswordChanged"/>
+                                            <TextBlock x:Name="TelegramTokenHint"
+                                                       Text="Paste bot token"
+                                                       IsHitTestVisible="False"
+                                                       VerticalAlignment="Center"
+                                                       Margin="14,0,0,0"
+                                                       Foreground="{StaticResource MutedBrush}"/>
+                                        </Grid>
+                                        <TextBlock Text="Sales so far:" VerticalAlignment="Center" Margin="10,0,8,0"
+                                                   Foreground="{StaticResource MutedBrush}"/>
+                                        <ComboBox x:Name="TelegramHoursComboBox" Width="200">
+                                            <ComboBoxItem Content="Every hour" Tag="1"/>
+                                            <ComboBoxItem Content="Every 2 hours" Tag="2"/>
+                                            <ComboBoxItem Content="Every 3 hours" Tag="3"/>
+                                            <ComboBoxItem Content="Every 4 hours" Tag="4"/>
+                                            <ComboBoxItem Content="Every 6 hours" Tag="6"/>
+                                            <ComboBoxItem Content="Daily report only" Tag="0"/>
+                                            <ComboBoxItem Content="Send nothing" Tag="-1"/>
+                                        </ComboBox>
+                                        <Button Content="Save"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                Click="SaveTelegramSettings_Click"/>
+                                        <Button Content="Send Sales Now"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Click="SendTelegramNow_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="TelegramStatusTextBlock"
+                                               Text="Not connected."
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,12,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border x:Name="TestDataCard" Grid.Row="11"
                                 Background="#FFF8FAFC"
                                 BorderBrush="{StaticResource BorderBrushSoft}"
                                 BorderThickness="1"

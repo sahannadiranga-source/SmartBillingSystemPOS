@@ -65,6 +65,7 @@ namespace POSGardenia
             StartAutoBackupTimer();
             StartDailyReportTimer();
             GenerateMissedReports();
+            InitTelegram();
 
             LoadDefaultReportDates();
 

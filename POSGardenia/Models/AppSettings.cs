@@ -26,5 +26,14 @@
 
         // Before a kitchen order is printed: ask whether it is wanted.
         public bool AskBeforeSendingKot { get; set; } = true;
+
+        // Telegram reports to the owner. The token is stored encrypted (see TelegramClient).
+        public bool TelegramEnabled { get; set; }
+        public string TelegramToken { get; set; } = "";
+        public long TelegramChatId { get; set; }
+        public string TelegramChatName { get; set; } = "";
+
+        // "Sales so far" message every this many hours; 0 = only the daily report.
+        public int TelegramUpdateHours { get; set; } = 3;
     }
 }
