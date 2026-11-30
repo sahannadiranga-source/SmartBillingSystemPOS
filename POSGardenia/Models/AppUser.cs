@@ -33,7 +33,6 @@ namespace POSGardenia.Models
         public const string TablesVoid = "tables.void";
         public const string HistoryReprint = "history.reprint";
         public const string ReportsLoad = "reports.load";
-        public const string ReportsPdf = "reports.pdf";
         public const string ReportsExpenses = "reports.expenses";
         public const string StockAdd = "inventory.items.addstock";
         public const string StockCount = "inventory.items.count";
@@ -65,7 +64,6 @@ namespace POSGardenia.Models
 
             new(Reports, "Reports", "Reports"),
             new(ReportsLoad, "Load report of another date", "Reports", Reports),
-            new(ReportsPdf, "Save report as PDF", "Reports", Reports),
             new(ReportsExpenses, "Add, change and delete expenses", "Reports", Reports),
 
             new(InventoryDaily, "Daily Stock", "Inventory"),
@@ -87,7 +85,7 @@ namespace POSGardenia.Models
             new(Settings, "Settings", "Settings"),
             new(SettingsDevices, "Printer and keyboard settings", "Settings", Settings),
             new(SettingsBackup, "Backup settings and Backup Now", "Settings", Settings),
-            new(SettingsReports, "Daily report settings", "Settings", Settings)
+            new(SettingsReports, "Business day, daily report and Telegram", "Settings", Settings)
         };
 
         public static bool IsKnown(string key) => All.Any(p => p.Key == key);

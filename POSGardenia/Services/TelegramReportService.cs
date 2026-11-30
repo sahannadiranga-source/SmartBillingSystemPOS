@@ -1,0 +1,357 @@
+using POSGardenia.Data;
+using POSGardenia.Models;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+namespace POSGardenia.Services
+{
+    // The owner's Telegram reports.
+    //   Text message: "sales so far" every few hours, and the Send Sales Now button.
+    //   PDF (with net sale, expenses and kitchen items under it): log out, closing the POS, and the daily report.
+    // What was sent is remembered in a file, so nothing is sent twice, and whatever could not be sent
+    // (no internet, computer off) is sent later.
+    public class TelegramReportService
+    {
+        private const int Width = 31;            // characters per line: an iPhone shows 33 before it wraps
+        private const int MaxMessage = 3500;     // Telegram's limit is 4096
+        private const int CatchUpDays = 7;
+
+        private readonly PaymentRepository _paymentRepository = new();
+        private readonly ExpenseRepository _expenseRepository = new();
+        private readonly BillItemRepository _billItemRepository = new();
+        private readonly DailyReportService _dailyReportService = new();
+
+        private static string StateFile => Path.Combine(DatabaseHelper.DataFolder, "telegram_state.json");
+
+        // A day's numbers. Figures is compared with what was last sent, to see whether anything changed;
+        // Text is the body of the text message.
+        private record Totals(decimal NetSale, decimal Expenses, decimal Kitchen, string Figures, string Text, bool HasActivity);
+
+        private class DaySent
+        {
+            public string? Message { get; set; }    // the figures last sent as the daily report
+        }
+
+        private class State
+        {
+            public long ChatId { get; set; }
+            public DateTime ConnectedDay { get; set; }          // no daily reports from before this day
+            public DateTime LastUpdateAt { get; set; }          // last automatic "sales so far", text or PDF
+            public string? LastLeaveFigures { get; set; }       // last PDF sent on log out / close
+            public Dictionary<string, DaySent> Days { get; set; } = new();
+        }
+
+        // Sends whatever is due now. Called once a minute. Throws when sending fails; it is tried again next time.
+        // Returns true when something was sent.
+        public async Task<bool> SendDueAsync(AppSettings settings, string token)
+        {
+            var state = LoadState(settings.TelegramChatId);
+            DateTime now = DateTime.Now;
+            DateTime today = BusinessDay.Of(now);
+            bool sent = false;
+
+            // ---- daily reports: once a business day has ended (the last few days too, in case the computer was off)
+            DateTime first = today.AddDays(-CatchUpDays);
+            if (state.ConnectedDay > first)
+                first = state.ConnectedDay;
+
+            for (DateTime day = first; day < today; day = day.AddDays(1))
+            {
+                var totals = ReadTotals(day);
+                if (!totals.HasActivity)
+                    continue;
+
+                string key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                if (!state.Days.TryGetValue(key, out var entry))
+                    state.Days[key] = entry = new DaySent();
+
+                // yesterday is sent again if its figures were changed after the report (a void, a late expense)
+                bool changedAfterReport = entry.Message != null && day == today.AddDays(-1) && entry.Message != totals.Figures;
+
+                if (entry.Message == null || changedAfterReport)
+                {
+                    await SendPdfAsync(token, settings.TelegramChatId, day, totals, DailyReportService.DefaultFileName(day),
+                        label: changedAfterReport ? "Final" : null);
+                    entry.Message = totals.Figures;
+                    SaveState(state);
+                    sent = true;
+                }
+            }
+
+            // ---- sales so far
+            int hours = settings.TelegramUpdateHours;
+            bool updateDue = hours > 0 &&
+                             (state.LastUpdateAt > now || now - state.LastUpdateAt >= TimeSpan.FromHours(hours));
+
+            if (updateDue && await SendSoFarAsync(settings, token, state, now, asPdf: false))
+                sent = true;
+
+            return sent;
+        }
+
+        // Log out / closing the POS: the sales so far as a PDF, without waiting for the next few-hourly message.
+        public Task<bool> SendOnLeaveAsync(AppSettings settings, string token) =>
+            SendSoFarAsync(settings, token, LoadState(settings.TelegramChatId), DateTime.Now, asPdf: true);
+
+        // An automatic "sales so far"; the next few hours are counted from it. Nothing on the day yet = nothing
+        // sent. The text message goes every time it is due, even with no new sales; the PDF is not repeated
+        // for the same figures (log out and then close sends one).
+        private async Task<bool> SendSoFarAsync(AppSettings settings, string token, State state, DateTime now, bool asPdf)
+        {
+            DateTime today = BusinessDay.Of(now);
+            string key = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            var totals = ReadTotals(today);
+            string dayFigures = key + "\n" + totals.Figures;
+
+            if (!totals.HasActivity || (asPdf && dayFigures == state.LastLeaveFigures))
+                return false;
+
+            if (asPdf)
+            {
+                // the file name carries the time, so the day's reports can be told apart on the phone
+                await SendPdfAsync(token, settings.TelegramChatId, today, totals,
+                    $"Sales_{key}_{now.ToString("HHmm", CultureInfo.InvariantCulture)}.pdf");
+                state.LastLeaveFigures = dayFigures;
+            }
+            else
+            {
+                await SendTextAsync(token, settings.TelegramChatId,
+                    Title(today, now.ToString("HH:mm", CultureInfo.InvariantCulture)), totals.Text);
+            }
+
+            state.LastUpdateAt = now;
+            SaveState(state);
+            return true;
+        }
+
+        // When the next "sales so far" message goes, for the settings page.
+        // null = it is due, but there is nothing on the day yet: it goes after the first sale.
+        public DateTime? NextSalesSoFarAt(AppSettings settings)
+        {
+            var state = LoadState(settings.TelegramChatId);
+            DateTime now = DateTime.Now;
+
+            if (state.LastUpdateAt <= now)
+            {
+                DateTime due = state.LastUpdateAt.AddHours(settings.TelegramUpdateHours);
+                if (due > now)
+                    return due;
+            }
+
+            // due already: the timer sends it within a minute
+            return ReadTotals(BusinessDay.Of(now)).HasActivity ? now.AddMinutes(1) : null;
+        }
+
+        // The "Send Sales Now" button.
+        public Task SendSalesNowAsync(AppSettings settings, string token)
+        {
+            DateTime now = DateTime.Now;
+            DateTime today = BusinessDay.Of(now);
+            return SendTextAsync(token, settings.TelegramChatId,
+                Title(today, now.ToString("HH:mm", CultureInfo.InvariantCulture)), ReadTotals(today).Text);
+        }
+
+        // Two lines (one is too wide for a phone): the name, then "(15:00) 30 Nov".
+        private static string Title(DateTime day, string tag) =>
+            $"Gardenia Restaurant\n({tag}) {day.ToString("d MMM", CultureInfo.InvariantCulture)}";
+
+        // -----------------------------
+        // The figures
+        // -----------------------------
+
+        // HasActivity = false for a day with nothing on it.
+        private Totals ReadTotals(DateTime day)
+        {
+            string date = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            decimal sales = _paymentRepository.GetSalesTotalBySingleDate(date);
+            int paidBills = _paymentRepository.GetPaidBillCountBySingleDate(date);
+            decimal expenses = _expenseRepository.GetDeductibleTotalByDate(date);
+            decimal stockPurchases = _expenseRepository.GetStockPurchaseTotalByDate(date);
+            decimal kitchen = _billItemRepository.GetKitchenSalesTotal(date);
+            var payments = _paymentRepository.GetPaymentBreakdownBySingleDate(date);
+            var items = _billItemRepository.GetItemSalesReportBySingleDate(date);
+
+            string figures = string.Join("|",
+                new[] { FormattableString.Invariant($"{sales};{paidBills};{expenses};{stockPurchases}") }
+                    .Concat(payments.Select(p => FormattableString.Invariant($"{p.PaymentMethod};{p.TotalAmount}")))
+                    .Concat(items.Select(i => FormattableString.Invariant($"{i.Item};{i.QuantitySold};{i.TotalSales}"))));
+
+            // ---- the text message
+            decimal netSale = sales - expenses;                 // stock purchases are not taken off
+
+            var text = new StringBuilder();
+            text.Append('\n');                                  // a blank line under the title
+            Row(text, "Total sales", Money(sales));
+            Row(text, "Paid bills", paidBills.ToString(CultureInfo.InvariantCulture));
+            if (expenses != 0)
+                Row(text, "Expenses", Money(expenses));
+            if (stockPurchases != 0)
+                Row(text, "Stock purchases", Money(stockPurchases));
+            Row(text, "Net sale", Money(netSale));
+            Row(text, "Kitchen items", Money(kitchen));
+
+            // only the payment methods that took money today
+            var used = payments.Where(p => p.TotalAmount != 0).ToList();
+            if (used.Count > 0)
+            {
+                text.Append('\n');
+                foreach (var payment in used)
+                    Row(text, string.IsNullOrWhiteSpace(payment.PaymentMethod) ? "UNKNOWN" : payment.PaymentMethod,
+                        Money(payment.TotalAmount));
+            }
+
+            text.Append("\n\n");
+            Row(text, "Item", "Total");
+            text.Append('-', Width).Append('\n');
+
+            if (items.Count == 0)
+                text.Append("No items sold.\n");
+
+            // the category name alone, its items (name x quantity, amount) under it, a blank line between categories
+            bool firstCategory = true;
+            foreach (var category in items.GroupBy(i => i.Category))
+            {
+                if (!firstCategory)
+                    text.Append('\n');
+                firstCategory = false;
+
+                text.Append(category.Key.ToUpperInvariant()).Append('\n');
+                foreach (var item in category)
+                    Row(text, $" {item.Item} {Quantity(item)}", Money(item.TotalSales));
+            }
+
+            bool hasActivity = sales != 0 || paidBills > 0 || expenses != 0 || stockPurchases != 0;
+            return new Totals(netSale, expenses, kitchen, figures, text.ToString(), hasActivity);
+        }
+
+        // "x 3"; liquor is counted in ml, so "x 750 ml". No-break spaces keep it together when a name wraps.
+        private static string Quantity(ItemSalesReport item)
+        {
+            const char together = (char)160;
+            string quantity = item.QuantitySold.ToString("#,0.##", CultureInfo.InvariantCulture);
+            return string.Equals(item.Unit, "ml", StringComparison.OrdinalIgnoreCase)
+                ? $"x{together}{quantity}{together}ml"
+                : $"x{together}{quantity}";
+        }
+
+        // Label on the left, amount on the right. A long name continues on the next line (between words), and the
+        // amount stays beside the last part of it, so no line is wider than the phone.
+        private static void Row(StringBuilder text, string label, string value)
+        {
+            int room = Width - value.Length - 1;      // for the label on the amount's line
+            string indent = label.StartsWith(' ') ? "  " : "";
+
+            while (label.Length > room)
+            {
+                int cut = label.LastIndexOf(' ', Math.Min(Width, label.Length - 1));
+                if (cut <= indent.Length)
+                    break;                            // one long word: nothing to split
+
+                text.Append(label, 0, cut).Append('\n');
+                label = indent + label.Substring(cut + 1);
+            }
+
+            if (label.Length > room)
+            {
+                text.Append(label).Append('\n');
+                label = "";
+            }
+
+            text.Append(label.PadRight(Math.Max(0, Width - value.Length))).Append(value).Append('\n');
+        }
+
+        private static string Money(decimal value) => value.ToString("#,0.00", CultureInfo.InvariantCulture);
+
+        // -----------------------------
+        // Sending
+        // -----------------------------
+
+        // A long list of items goes out as several messages, split between lines.
+        private static async Task SendTextAsync(string token, long chatId, string title, string body)
+        {
+            var part = new StringBuilder(title).Append('\n');
+
+            foreach (var line in body.TrimEnd('\n').Split('\n'))
+            {
+                if (part.Length + line.Length > MaxMessage)
+                {
+                    await TelegramClient.SendTableAsync(token, chatId, part.ToString());
+                    part.Clear();
+                }
+
+                part.Append(line).Append('\n');
+            }
+
+            await TelegramClient.SendTableAsync(token, chatId, part.ToString());
+        }
+
+        // The report PDF with a few lines under it, so the main figures show without opening the file.
+        // Made in a temporary folder, so no daily report folder is needed.
+        // label = "Final" for a daily report sent again because its figures changed.
+        private async Task SendPdfAsync(string token, long chatId, DateTime day, Totals totals, string fileName,
+            string? label = null)
+        {
+            string caption = label == null ? "" : label + "\n";
+            caption += $"Net sale: {Money(totals.NetSale)}\n";
+            if (totals.Expenses != 0)
+                caption += $"Expenses: {Money(totals.Expenses)}\n";
+            caption += $"Kitchen items: {Money(totals.Kitchen)}";
+
+            string path = Path.Combine(Path.GetTempPath(), fileName);
+            _dailyReportService.SaveReport(path, day);
+
+            try
+            {
+                await TelegramClient.SendDocumentAsync(token, chatId, path, caption);
+            }
+            finally
+            {
+                try { File.Delete(path); } catch { /* a temporary file */ }
+            }
+        }
+
+        // -----------------------------
+        // What has been sent
+        // -----------------------------
+
+        // A different chat (a new owner phone) starts fresh, from today.
+        private static State LoadState(long chatId)
+        {
+            try
+            {
+                if (File.Exists(StateFile))
+                {
+                    var state = JsonSerializer.Deserialize<State>(File.ReadAllText(StateFile));
+                    if (state != null && state.ChatId == chatId)
+                        return state;
+                }
+            }
+            catch
+            {
+                // an unreadable file is replaced
+            }
+
+            var fresh = new State { ChatId = chatId, ConnectedDay = BusinessDay.Today };
+            SaveState(fresh);
+            return fresh;
+        }
+
+        private static void SaveState(State state)
+        {
+            // only the days that can still be sent are worth keeping
+            string oldest = BusinessDay.Today.AddDays(-CatchUpDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            foreach (var key in state.Days.Keys.Where(k => string.CompareOrdinal(k, oldest) < 0).ToList())
+                state.Days.Remove(key);
+
+            File.WriteAllText(StateFile, JsonSerializer.Serialize(state));
+        }
+    }
+}
