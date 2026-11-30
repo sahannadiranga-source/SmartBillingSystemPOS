@@ -30,7 +30,7 @@ namespace POSGardenia
             BillHistoryDataGrid.AutoGeneratingColumn += BillHistoryGrid_AutoGeneratingColumn;
             BillHistoryItemsDataGrid.AutoGeneratingColumn += BillItemsGrid_AutoGeneratingColumn;
             SelectedBillItemsDataGrid.AutoGeneratingColumn += TablesItemsGrid_AutoGeneratingColumn;
-            ExpensesDataGrid.AutoGeneratingColumn += HideNonBrowsableColumns;
+            ExpensesDataGrid.AutoGeneratingColumn += ExpensesGrid_AutoGeneratingColumn;
             ExpensesDataGrid.LoadingRow += ExpensesDataGrid_LoadingRow;
             ItemSalesReportDataGrid.AutoGeneratingColumn += ItemSalesGrid_AutoGeneratingColumn;
 
@@ -138,6 +138,13 @@ namespace POSGardenia
             if (e.Cancel)
                 return;
 
+            // the unit already shows in "Bottles / Packs"
+            if (e.PropertyName == nameof(ItemSalesReport.Unit))
+            {
+                e.Cancel = true;
+                return;
+            }
+
             e.Column.Header = e.PropertyName switch
             {
                 nameof(ItemSalesReport.QuantitySold) => "Sold",
@@ -216,6 +223,13 @@ namespace POSGardenia
         }
 
         // Stock purchases have a light blue row so they stand apart from the normal expenses.
+        private static void ExpensesGrid_AutoGeneratingColumn(object? sender, DataGridAutoGeneratingColumnEventArgs e)
+        {
+            HideNonBrowsableColumns(sender, e);
+            if (!e.Cancel && e.PropertyName == nameof(Expense.ShownDescription))
+                e.Column.Header = "Description";
+        }
+
         private static void ExpensesDataGrid_LoadingRow(object? sender, DataGridRowEventArgs e)
         {
             if (e.Row.Item is Expense expense && expense.IsStockPurchase)

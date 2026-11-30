@@ -209,47 +209,86 @@ namespace POSGardenia
                 .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            foreach (var product in products)
+            if (_selectedCategoryId == null)
             {
-                var (buttonColor, textColor) = PosColors.Resolve(product.CategoryButtonColor, product.IsKitchenItem);
-                var button = new Button
+                // "All": one block per category, in the same order as the list on the left
+                var categories = _categoryRepository.GetActiveCategories();
+                foreach (var category in categories)
                 {
-                    Width = ProductTileWidth,
-                    Height = 92,
-                    Margin = new Thickness(0, 0, ProductTileGap, ProductTileGap),
-                    BorderThickness = new Thickness(0),
-                    Template = TouchTemplate(),
-                    Cursor = System.Windows.Input.Cursors.Hand,
-                    Background = new SolidColorBrush(buttonColor),
-                    Foreground = new SolidColorBrush(textColor),
-                    Content = new StackPanel
-                    {
-                        Children =
-                        {
-                            new TextBlock
-                            {
-                                Text = product.Name,
-                                FontSize = 16,
-                                FontWeight = FontWeights.Bold,
-                                TextAlignment = TextAlignment.Center,
-                                TextWrapping = TextWrapping.Wrap
-                            },
-                            new TextBlock
-                            {
-                                Text = product.SellingPrice.ToString("F2"),
-                                FontSize = 15,
-                                Margin = new Thickness(0, 6, 0, 0),
-                                TextAlignment = TextAlignment.Center
-                            }
-                        }
-                    }
-                };
+                    var inCategory = products.Where(p => p.CategoryId == category.Id).ToList();
+                    if (inCategory.Count == 0)
+                        continue;
 
-                button.Click += (s, e) => AddProductToCart(product);
-                ProductButtonsPanel.Children.Add(button);
+                    AddProductHeading(category.Name);
+                    inCategory.ForEach(AddProductTile);
+                }
+
+                var others = products.Where(p => categories.All(c => c.Id != p.CategoryId)).ToList();
+                if (others.Count > 0)
+                {
+                    AddProductHeading("Other");
+                    others.ForEach(AddProductTile);
+                }
+            }
+            else
+            {
+                products.ForEach(AddProductTile);
             }
 
             FitProductTiles();
+        }
+
+        // A category name on its own line (it is made as wide as the column by FitProductTiles).
+        private void AddProductHeading(string name)
+        {
+            ProductButtonsPanel.Children.Add(new TextBlock
+            {
+                Text = name,
+                FontSize = 17,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
+                Margin = new Thickness(2, 2, 0, 8)
+            });
+        }
+
+        private void AddProductTile(Product product)
+        {
+            var (buttonColor, textColor) = PosColors.Resolve(product.CategoryButtonColor, product.IsKitchenItem);
+            var button = new Button
+            {
+                Width = ProductTileWidth,
+                Height = 92,
+                Margin = new Thickness(0, 0, ProductTileGap, ProductTileGap),
+                BorderThickness = new Thickness(0),
+                Template = TouchTemplate(),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Background = new SolidColorBrush(buttonColor),
+                Foreground = new SolidColorBrush(textColor),
+                Content = new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = product.Name,
+                            FontSize = 16,
+                            FontWeight = FontWeights.Bold,
+                            TextAlignment = TextAlignment.Center,
+                            TextWrapping = TextWrapping.Wrap
+                        },
+                        new TextBlock
+                        {
+                            Text = product.SellingPrice.ToString("F2"),
+                            FontSize = 15,
+                            Margin = new Thickness(0, 6, 0, 0),
+                            TextAlignment = TextAlignment.Center
+                        }
+                    }
+                }
+            };
+
+            button.Click += (s, e) => AddProductToCart(product);
+            ProductButtonsPanel.Children.Add(button);
         }
 
         private const double ProductTileGap = 10;
@@ -266,13 +305,17 @@ namespace POSGardenia
 
             int columns = Math.Max(2, (int)((available + ProductTileGap) / (ProductTileMinWidth + ProductTileGap)));
             double width = Math.Floor((available - columns * ProductTileGap) / columns);
-            if (width < 100 || Math.Abs(width - ProductTileWidth) < 0.5)
+            if (width < 100)
                 return;
 
             ProductTileWidth = width;
             foreach (var child in ProductButtonsPanel.Children)
-                if (child is FrameworkElement tile)
+            {
+                if (child is Button tile)
                     tile.Width = width;
+                else if (child is TextBlock heading)
+                    heading.Width = available - 4;   // fills its line, so the tiles start below it
+            }
         }
 
         private void LoadPosTables()
@@ -1693,7 +1736,9 @@ namespace POSGardenia
                 PartiallyPaidSummaryTextBlock.Text = $"{outstanding.PartiallyPaidBills} bill(s) | Due {outstanding.TotalDue:F2}";
 
                 ItemSalesReportDataGrid.ItemsSource = null;
-                ItemSalesReportDataGrid.ItemsSource = _billItemRepository.GetItemSalesReportBySingleDate(reportDate);
+                var itemSales = new System.Windows.Data.ListCollectionView(_billItemRepository.GetItemSalesReportBySingleDate(reportDate));
+                itemSales.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(ItemSalesReport.CategoryHeading)));
+                ItemSalesReportDataGrid.ItemsSource = itemSales;
 
                 PaymentBreakdownDataGrid.ItemsSource = null;
                 PaymentBreakdownDataGrid.ItemsSource = _paymentRepository.GetPaymentBreakdownBySingleDate(reportDate);
