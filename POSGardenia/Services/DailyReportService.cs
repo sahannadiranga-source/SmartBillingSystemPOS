@@ -103,11 +103,13 @@ namespace POSGardenia.Services
             y += 16;
 
             // ---- the totals: expenses and stock purchases side by side, apart
-            string[] labels = { "Total Sales", "Paid Bills", "Expenses", "Stock Purchases", "Net Sale" };
-            string[] values = { Money(sales), paidBills.ToString(CultureInfo.InvariantCulture), Money(expenses), Money(stockPurchases), Money(net) };
+            decimal kitchenSales = _billItemRepository.GetKitchenSalesTotal(dateText);          // part of Total Sales
+
+            string[] labels = { "Total Sales", "Paid Bills", "Kitchen Items", "Expenses", "Stock Purchases", "Net Sale" };
+            string[] values = { Money(sales), paidBills.ToString(CultureInfo.InvariantCulture), Money(kitchenSales), Money(expenses), Money(stockPurchases), Money(net) };
             double gap = 8;
-            double cardWidth = (Right - Left - gap * 4) / 5;
-            for (int i = 0; i < 5; i++)
+            double cardWidth = (Right - Left - gap * (labels.Length - 1)) / labels.Length;
+            for (int i = 0; i < labels.Length; i++)
             {
                 double x = Left + i * (cardWidth + gap);
                 pdf.Box(x, y, cardWidth, 50, CardFill);
@@ -118,7 +120,7 @@ namespace POSGardenia.Services
                 while (size > 8 && SimplePdf.Measure(values[i], size, bold: true) > cardWidth - 16)
                     size -= 0.5;
 
-                pdf.Text(x + 8, y + 26 + (15 - size) / 2, values[i], size, bold: true, color: i == 4 && net < 0 ? "B91C1C" : Ink);
+                pdf.Text(x + 8, y + 26 + (15 - size) / 2, values[i], size, bold: true, color: i == labels.Length - 1 && net < 0 ? "B91C1C" : Ink);
             }
             y += 50 + 22;
 
@@ -142,8 +144,16 @@ namespace POSGardenia.Services
                 new Col("In bottles / packs", 110, PdfAlign.Left),
                 new Col("Total", 105, PdfAlign.Right)
             };
-            var itemRows = soldItems
-                .Select(i =>
+            // a heading row with its subtotal for each category, then its items
+            var itemRows = new List<string[]>();
+            var categoryRows = new HashSet<string[]>();
+            foreach (var category in soldItems.GroupBy(i => i.Category))
+            {
+                var heading = new[] { category.Key.ToUpperInvariant(), "", "", Money(category.Sum(i => i.TotalSales)) };
+                categoryRows.Add(heading);
+                itemRows.Add(heading);
+
+                foreach (var i in category)
                 {
                     string sold = $"{i.QuantitySold.ToString("#,0.##", CultureInfo.InvariantCulture)} {i.Unit}".TrimEnd();
 
@@ -152,11 +162,13 @@ namespace POSGardenia.Services
                     if (SameWords(packs, sold))
                         packs = "";
 
-                    return new[] { i.Item ?? "", sold, packs, Money(i.TotalSales) };
-                })
-                .ToList();
-            y = Table(pdf, y, "Items Sold  (by stock item - liquor bottles and shots are added together in ml)", itemColumns, itemRows, "No items sold.",
-                soldItems.Count > 0 ? new[] { "Total", "", "", Money(soldItems.Sum(i => i.TotalSales)) } : null);
+                    itemRows.Add(new[] { "   " + (i.Item ?? ""), sold, packs, Money(i.TotalSales) });
+                }
+            }
+
+            y = Table(pdf, y, "Items Sold", itemColumns, itemRows, "No items sold.",
+                soldItems.Count > 0 ? new[] { "Total", "", "", Money(soldItems.Sum(i => i.TotalSales)) } : null,
+                categoryRows.Contains);
 
             // ---- expenses
             var expenseColumns = new[]
@@ -203,7 +215,8 @@ namespace POSGardenia.Services
 
         // Draws a titled table, moving to a new page when it runs out of room (the header row repeats).
         // Returns the y position below it.
-        private static double Table(SimplePdf pdf, double y, string title, Col[] columns, List<string[]> rows, string emptyText, string[]? totalRow)
+        private static double Table(SimplePdf pdf, double y, string title, Col[] columns, List<string[]> rows, string emptyText, string[]? totalRow,
+            Func<string[], bool>? isHeading = null)
         {
             // keep the title with at least its header and first two rows
             if (y + 30 + RowHeight * 3 > Bottom)
@@ -229,7 +242,11 @@ namespace POSGardenia.Services
                     y = HeaderRow(pdf, y, columns);
                 }
 
-                DrawRow(pdf, y, columns, row, bold: false);
+                bool heading = isHeading?.Invoke(row) == true;
+                if (heading)
+                    pdf.Box(Left, y, Right - Left, RowHeight, CardFill);
+
+                DrawRow(pdf, y, columns, row, bold: heading);
                 pdf.Line(Left, y + RowHeight, Right, 0.4, "E5E7EB");
                 y += RowHeight;
             }

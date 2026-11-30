@@ -1,6 +1,7 @@
 using POSGardenia.Models;
 using POSGardenia.Services;
 using System.Collections.Generic;
+using System.Linq;
 using System;
 namespace POSGardenia.Data
 {
@@ -177,14 +178,16 @@ namespace POSGardenia.Data
                                     ELSE bi.Quantity END), 0) AS QuantitySold,
                     IFNULL(SUM(bi.UnitPrice * bi.Quantity), 0) AS TotalSales,
                     si.PackName,
-                    si.PackSize
+                    si.PackSize,
+                    c.Name AS CategoryName
                 FROM BillItems bi
                 INNER JOIN Products p ON bi.ProductId = p.Id
+                INNER JOIN Categories c ON c.Id = p.CategoryId
                 LEFT JOIN StockItems si ON si.Id = p.StockItemId AND si.IsDeleted = 0
                 INNER JOIN (SELECT BillId, MIN(PaidAt) AS FirstPaidAt FROM Payments GROUP BY BillId) pay ON bi.BillId = pay.BillId
                 WHERE bi.Status = 'ACTIVE'
                   AND {dateFilter}
-                GROUP BY CASE WHEN si.Id IS NOT NULL AND p.UnitsPerSale > 0 THEN 'S' || si.Id ELSE 'P' || p.Id END
+                GROUP BY c.Id, CASE WHEN si.Id IS NOT NULL AND p.UnitsPerSale > 0 THEN 'S' || si.Id ELSE 'P' || p.Id END
                 ORDER BY TotalSales DESC;";
 
             addParameters(command);
@@ -199,11 +202,24 @@ namespace POSGardenia.Data
                     QuantitySold = reader.GetDecimal(2),
                     TotalSales = reader.GetDecimal(3),
                     PackName = reader.IsDBNull(4) ? null : reader.GetString(4),
-                    PackSize = reader.IsDBNull(5) ? null : reader.GetDecimal(5)
+                    PackSize = reader.IsDBNull(5) ? null : reader.GetDecimal(5),
+                    Category = reader.GetString(6)
                 });
             }
 
-            return items;
+            // category by category, the biggest seller first; inside a category the biggest item first
+            var grouped = new List<ItemSalesReport>();
+            foreach (var category in items.GroupBy(i => i.Category).OrderByDescending(g => g.Sum(i => i.TotalSales)))
+            {
+                string heading = $"{category.Key}   -   {category.Sum(i => i.TotalSales):#,0.00}";
+                foreach (var item in category.OrderByDescending(i => i.TotalSales))
+                {
+                    item.CategoryHeading = heading;
+                    grouped.Add(item);
+                }
+            }
+
+            return grouped;
         }
 
         public List<ItemSalesReport> GetTodayItemSalesReport()
@@ -258,6 +274,45 @@ namespace POSGardenia.Data
             return items;
         }
 
+        // The cashier chose "No KOT": the lines count as handled, without a ticket number or sent time.
+        public void MarkKitchenItemsSkipped(List<int> billItemIds)
+        {
+            using var connection = DatabaseHelper.GetConnection();
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+
+            foreach (int id in billItemIds)
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "UPDATE BillItems SET IsKitchenPrinted = 1 WHERE Id = @id;";
+                command.Parameters.AddWithValue("@id", id);
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+        // What the kitchen items sold for on a business day (same bills as the Items Sold report).
+        public decimal GetKitchenSalesTotal(string reportDate)
+        {
+            using var connection = DatabaseHelper.GetConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = $@"
+                SELECT IFNULL(SUM(bi.UnitPrice * bi.Quantity), 0)
+                FROM BillItems bi
+                INNER JOIN Products p ON bi.ProductId = p.Id
+                INNER JOIN (SELECT BillId, MIN(PaidAt) AS FirstPaidAt FROM Payments GROUP BY BillId) pay ON bi.BillId = pay.BillId
+                WHERE bi.Status = 'ACTIVE'
+                  AND p.IsKitchenItem = 1
+                  AND {BusinessDay.Sql("pay.FirstPaidAt")} = date(@reportDate);";
+            command.Parameters.AddWithValue("@reportDate", reportDate);
+
+            return Convert.ToDecimal(command.ExecuteScalar());
+        }
+
         // True when this bill already sent kitchen items (so the next ticket is an add-on).
         public bool HasSentKitchenItems(int billId)
         {
@@ -273,6 +328,7 @@ namespace POSGardenia.Data
           AND bi.Status = 'ACTIVE'
           AND p.IsKitchenItem = 1
           AND bi.IsKitchenPrinted = 1
+          AND bi.KotSentAt IS NOT NULL
         LIMIT 1;";
             command.Parameters.AddWithValue("@billId", billId);
 

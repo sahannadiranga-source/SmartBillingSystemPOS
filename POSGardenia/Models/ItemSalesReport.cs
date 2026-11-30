@@ -24,5 +24,11 @@ namespace POSGardenia.Models
         public string InPacks => PackFormatter.Describe(QuantitySold, Unit, PackName, PackSize);
 
         public decimal TotalSales { get; set; }
+
+        // The product's category, and the heading it is listed under ("Beer  -  1,530.00").
+        [Browsable(false)]
+        public string Category { get; set; } = "";
+        [Browsable(false)]
+        public string CategoryHeading { get; set; } = "";
     }
 }

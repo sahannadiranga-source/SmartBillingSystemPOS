@@ -23,5 +23,8 @@
 
         // After Pay Now: ask whether a receipt is wanted (some customers do not need one).
         public bool AskBeforePrintingReceipt { get; set; } = true;
+
+        // Before a kitchen order is printed: ask whether it is wanted.
+        public bool AskBeforeSendingKot { get; set; } = true;
     }
 }
