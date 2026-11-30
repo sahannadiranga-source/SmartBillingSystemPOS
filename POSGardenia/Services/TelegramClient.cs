@@ -61,13 +61,15 @@ namespace POSGardenia.Services
             await CallAsync(token, "sendMessage", content);
         }
 
-        public static async Task SendDocumentAsync(string token, long chatId, string filePath)
+        // caption = the lines shown under the file.
+        public static async Task SendDocumentAsync(string token, long chatId, string filePath, string caption)
         {
             var file = new ByteArrayContent(await File.ReadAllBytesAsync(filePath));
 
             using var content = new MultipartFormDataContent
             {
                 { new StringContent(chatId.ToString()), "chat_id" },
+                { new StringContent(caption, Encoding.UTF8), "caption" },
                 { file, "document", Path.GetFileName(filePath) }
             };
 

@@ -2,6 +2,7 @@ using POSGardenia.Controls;
 using POSGardenia.Models;
 using POSGardenia.Services;
 using System;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -33,10 +34,67 @@ namespace POSGardenia
 
             ShowTelegramTokenHint();
             ShowTelegramStatus();
+            ShowTelegramNext();
 
             _telegramTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-            _telegramTimer.Tick += async (_, _) => await SendDueTelegramReports();
+            _telegramTimer.Tick += async (_, _) =>
+            {
+                await SendDueTelegramReports();
+                ShowTelegramNext();
+            };
             _telegramTimer.Start();
+
+            Closing += SendTelegramBeforeClosing;
+        }
+
+        // Off for "Send nothing" and for "Daily report only".
+        private bool TelegramSendsSalesSoFar =>
+            _appSettings.TelegramEnabled && _appSettings.TelegramChatId != 0 && _appSettings.TelegramUpdateHours > 0;
+
+        // On log out and on closing. A failure is only noted on the settings page: it never stops either one.
+        private async Task SendTelegramOnLeave()
+        {
+            if (!TelegramSendsSalesSoFar)
+                return;
+
+            while (_telegramBusy)               // let a message that is on its way finish first
+                await Task.Delay(200);
+
+            _telegramBusy = true;
+            try
+            {
+                string token = TelegramClient.UnprotectToken(_appSettings.TelegramToken);
+                if (token != "" && await _telegramReportService.SendOnLeaveAsync(_appSettings, token))
+                    TelegramStatusTextBlock.Text = $"Last report sent: {DateTime.Now:yyyy-MM-dd HH:mm}";
+            }
+            catch (Exception ex)
+            {
+                TelegramStatusTextBlock.Text = $"Not sent ({DateTime.Now:HH:mm}): {ex.Message}";
+            }
+            finally
+            {
+                _telegramBusy = false;
+                ShowTelegramNext();         // the hours are counted from this send
+            }
+        }
+
+        private bool _telegramSentBeforeClosing;
+
+        // The window disappears at once and the program ends when the report has gone (15 seconds at most,
+        // so no internet cannot keep it running).
+        private async void SendTelegramBeforeClosing(object? sender, CancelEventArgs e)
+        {
+            if (_telegramSentBeforeClosing || !TelegramSendsSalesSoFar)
+                return;
+
+            _telegramSentBeforeClosing = true;
+            e.Cancel = true;
+            await Task.Yield();                 // the window cannot be closed again from inside this event
+
+            Hide();
+            CloseCustomerDisplay();
+            await Task.WhenAny(SendTelegramOnLeave(), Task.Delay(TimeSpan.FromSeconds(15)));
+            Close();
         }
 
         private async Task SendDueTelegramReports()
@@ -74,6 +132,38 @@ namespace POSGardenia
             else
                 TelegramStatusTextBlock.Text = $"Connected to {_appSettings.TelegramChatName}." +
                                                (_appSettings.TelegramEnabled ? "" : " Nothing is being sent.");
+        }
+
+        // When the next report goes, by the saved "Sales so far" choice.
+        private void ShowTelegramNext()
+        {
+            string text = "";
+
+            try
+            {
+                if (_appSettings.TelegramEnabled && _appSettings.TelegramChatId != 0)
+                {
+                    if (_appSettings.TelegramUpdateHours > 0)
+                    {
+                        DateTime? next = _telegramReportService.NextSalesSoFarAt(_appSettings);
+                        text = next == null
+                            ? "Next sales report: after the first sale of the day."
+                            : $"Next sales report: {next:yyyy-MM-dd HH:mm}";
+                    }
+                    else
+                    {
+                        // "Daily report only"
+                        text = $"Next daily report: {BusinessDay.EndOf(BusinessDay.Today):yyyy-MM-dd HH:mm}";
+                    }
+                }
+            }
+            catch
+            {
+                // only information: leave it out
+            }
+
+            TelegramNextTextBlock.Text = text;
+            TelegramNextTextBlock.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible;
         }
 
         // Says whether a token is already saved, so an empty box does not look like a missing one.
@@ -131,6 +221,7 @@ namespace POSGardenia
                 }
 
                 ShowTelegramStatus();
+                ShowTelegramNext();
                 AppMessage.Show("Telegram settings saved.");
             }
             catch (Exception ex)

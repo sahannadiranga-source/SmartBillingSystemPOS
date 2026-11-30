@@ -397,7 +397,7 @@
                                 </ScrollViewer>
                             </Border>
 
-                            <!-- Clear on the left, the total on the right. -->
+                            <!-- Clear Cart (the total is the "Due" box below). -->
                             <Grid Grid.Row="2" Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -407,12 +407,7 @@
                                         Style="{StaticResource SecondaryButtonStyle}"
                                         Height="42" MinWidth="90" Margin="0"
                                         Click="ClearCart_Click"/>
-                                <TextBlock Grid.Column="1" x:Name="CartTotalTextBlock"
-                                           Text="Cart Total: 0.00"
-                                           FontSize="19"
-                                           FontWeight="Bold"
-                                           HorizontalAlignment="Right"
-                                           VerticalAlignment="Center"/>
+                                
                             </Grid>
 
                             <!-- The pickers stretch to the cart's width; the button keeps its size. -->
@@ -422,11 +417,11 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="Table:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" MinWidth="62"/>
+                                <TextBlock Grid.Column="0" Text="Table:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" MinWidth="70"/>
                                 <ComboBox x:Name="PosTableComboBox" Grid.Column="1"
                                           MinWidth="90"
                                           DisplayMemberPath="TableName"/>
-                                <Button Grid.Column="2" Content="Open Table Bill"
+                                <Button x:Name="OpenTableBillButton" Grid.Column="2" Content="Open Table Bill"
                                         Style="{StaticResource PrimaryButtonStyle}"
                                         Padding="12,6" MinWidth="0" Margin="0"
                                         Click="CreateNewTableBillFromCart_Click"/>
@@ -443,7 +438,9 @@
                                           MinWidth="90"
                                           DisplayMemberPath="DisplayText"
                                           SelectionChanged="PosExistingBillComboBox_SelectionChanged"/>
+                                <!-- as wide as the button above, so the two pickers are the same width too -->
                                 <Button Grid.Column="2" Content="Add To Bill"
+                                        Width="{Binding ActualWidth, ElementName=OpenTableBillButton}"
                                         Style="{StaticResource SecondaryButtonStyle}"
                                         Padding="12,6" MinWidth="0" Margin="0"
                                         Click="AddCartToExistingBill_Click"/>
@@ -461,7 +458,7 @@
                                     <Border Background="#FFFFF7ED" BorderBrush="#FFEA580C" BorderThickness="2"
                                             CornerRadius="10" Padding="12,4">
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock x:Name="PosDueTextBlock" Text="Due: 0.00"
+                                            <TextBlock x:Name="PosDueTextBlock" Text="Total: 0.00"
                                                        FontSize="24" FontWeight="Bold" Foreground="#FFC2410C"/>
                                             <TextBlock x:Name="PosPaymentSummaryTextBlock"
                                                        Visibility="Collapsed"
@@ -933,10 +930,6 @@
 									<Button Content="Load Report"
 											Style="{StaticResource SecondaryButtonStyle}"
 											Click="LoadSingleDateReport_Click"/>
-
-										<Button Content="Save as PDF"
-											Style="{StaticResource PrimaryButtonStyle}"
-											Click="SaveReportPdf_Click"/>
 								</WrapPanel>
 							</StackPanel>
 						</Border>
@@ -1502,13 +1495,7 @@
                                 </WrapPanel>
                             </StackPanel>
 
-                            <TextBlock Grid.Row="2"
-                           x:Name="PrinterSettingsStatusTextBlock"
-                           Text="No printer selected."
-                           FontSize="15"
-                           Foreground="{StaticResource MutedBrush}"
-                           TextWrapping="Wrap"
-                           Margin="0,0,0,16"/>
+                        
 
                             <Border Grid.Row="4"
         Background="#FFF8FAFC"
@@ -1529,7 +1516,7 @@
                                                    FontSize="20"
                                                    FontWeight="Bold"
                                                    Margin="0,0,0,6"/>
-                                        <TextBlock Text="Use a folder on an external (USB) drive." Foreground="{StaticResource MutedBrush}" Margin="0,0,0,12"/>
+                                       
                                     </StackPanel>
 
                                     <WrapPanel Grid.Row="1" Margin="0,0,0,12">
@@ -1555,17 +1542,13 @@
                     Click="BackupNow_Click"/>
                                     </WrapPanel>
 
-                                    <TextBlock Grid.Row="2"
-                   x:Name="BackupStatusTextBlock"
-                   Text="Backup not configured."
-                   Foreground="{StaticResource MutedBrush}"
-                   TextWrapping="Wrap"/>
+                                    
                                 </Grid>
                                 
                                 
                                 
                             </Border>
-                            <Border Grid.Row="6"
+                            <Border Grid.Row="8"
                                 Background="#FFF8FAFC"
                                 BorderBrush="{StaticResource BorderBrushSoft}"
                                 BorderThickness="1"
@@ -1580,14 +1563,11 @@
                                     <CheckBox x:Name="KeyboardEnabledCheckBox"
                                               Content="Show the on-screen keyboard and keypad when a text field is tapped"
                                               IsChecked="True"/>
-                                    <TextBlock Text="Turn this off if this computer has a physical keyboard and you do not want the on-screen one."
-                                               Foreground="{StaticResource MutedBrush}"
-                                               TextWrapping="Wrap"
-                                               Margin="0,12,0,0"/>
+                                   
                                 </StackPanel>
                             </Border>
 
-                            <Border Grid.Row="10"
+                            <Border Grid.Row="7"
                                 Background="#FFF8FAFC"
                                 BorderBrush="{StaticResource BorderBrushSoft}"
                                 BorderThickness="1"
@@ -1634,6 +1614,11 @@
                                                Foreground="{StaticResource MutedBrush}"
                                                TextWrapping="Wrap"
                                                Margin="0,12,0,0"/>
+                                    <TextBlock x:Name="TelegramNextTextBlock"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,8,0,0"
+                                               Visibility="Collapsed"/>
                                 </StackPanel>
                             </Border>
 
@@ -1655,13 +1640,11 @@
                                             Foreground="White"
                                             HorizontalAlignment="Left"
                                             Click="ClearTestData_Click"/>
-                                    <TextBlock Text="Choose what to delete. A backup is made first."
-                                               Foreground="{StaticResource MutedBrush}"
-                                               Margin="0,12,0,0"/>
+                                   
                                 </StackPanel>
                             </Border>
 
-                            <Border Grid.Row="9"
+                            <Border Grid.Row="6"
                                 Background="#FFF8FAFC"
                                 BorderBrush="{StaticResource BorderBrushSoft}"
                                 BorderThickness="1"
@@ -1674,20 +1657,27 @@
                                                FontWeight="Bold"
                                                Margin="0,0,0,14"/>
                                     <WrapPanel>
-                                        <TextBlock Text="Day ends at (HH:mm):" VerticalAlignment="Center" Margin="0,0,8,0"
+                                        <TextBlock Text="Report folder:" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                   Foreground="{StaticResource MutedBrush}"/>
+                                        <TextBox x:Name="DailyReportFolderTextBox" Width="420"/>
+                                        <Button Content="Choose Folder"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Click="ChooseDailyReportFolder_Click"/>
+                                        <TextBlock Text="Day ends at (HH:mm):" VerticalAlignment="Center" Margin="10,0,8,0"
                                                    Foreground="{StaticResource MutedBrush}"/>
                                         <TextBox x:Name="BusinessDayEndsTextBox" Tag="time" Width="110" Text="05:00"/>
                                         <Button Content="Save"
                                                 Style="{StaticResource PrimaryButtonStyle}"
                                                 Click="SaveBusinessDay_Click"/>
+                                        <Button Content="Generate Today Report"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Click="GenerateTodayReport_Click"/>
                                     </WrapPanel>
-                                    <TextBlock Text="Sales before this time count for the day before."
-                                               Foreground="{StaticResource MutedBrush}"
-                                               Margin="0,12,0,0"/>
+                                   
                                 </StackPanel>
                             </Border>
 
-                            <Border Grid.Row="8"
+                            <Border Grid.Row="10"
                                 Background="#FFF8FAFC"
                                 BorderBrush="{StaticResource BorderBrushSoft}"
                                 BorderThickness="1"
@@ -1709,7 +1699,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Grid.Row="7"
+                            <Border Grid.Row="9"
                                 Background="#FFF8FAFC"
                                 BorderBrush="{StaticResource BorderBrushSoft}"
                                 BorderThickness="1"
@@ -1729,56 +1719,6 @@
                                                Margin="0,12,0,0"/>
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Row="5"
-                                Background="#FFF8FAFC"
-        BorderBrush="{StaticResource BorderBrushSoft}"
-        BorderThickness="1"
-        CornerRadius="10"
-        Padding="14"
-        Margin="0,16,0,0">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-
-                                    <TextBlock Text="Daily Report Settings"
-                   FontSize="20"
-                   FontWeight="Bold"
-                   Margin="0,0,0,12"/>
-
-                                    <WrapPanel Grid.Row="1" Margin="0,0,0,12">
-                                        <TextBlock Text="Report folder:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}"/>
-<TextBox x:Name="DailyReportFolderTextBox"
-                     Width="420"
-                     IsReadOnly="False"/>
-
-                                        <Button Content="Choose Folder"
-                    Style="{StaticResource SecondaryButtonStyle}"
-                    Click="ChooseDailyReportFolder_Click"/>
-
-                                        <TextBlock Text="Create report at (HH:mm):" VerticalAlignment="Center" Margin="10,0,8,0" Foreground="{StaticResource MutedBrush}"/>
-<TextBox x:Name="DailyReportTimeTextBox" Tag="time"
-                     Width="90"/>
-
-                                        <Button Content="Save Report Settings"
-                    Style="{StaticResource PrimaryButtonStyle}"
-                    Click="SaveDailyReportSettings_Click"/>
-
-                                        <Button Content="Generate Today Report"
-                    Style="{StaticResource SecondaryButtonStyle}"
-                    Click="GenerateTodayReport_Click"/>
-                                    </WrapPanel>
-
-                                    <TextBlock Grid.Row="2"
-                   x:Name="DailyReportStatusTextBlock"
-                   Text="Daily report not configured."
-                   Foreground="{StaticResource MutedBrush}"
-                   TextWrapping="Wrap"/>
-                                </Grid>
-                            </Border>
-
                         </Grid>
                         
                     </Border>

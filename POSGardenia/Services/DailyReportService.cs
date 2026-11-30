@@ -12,9 +12,9 @@ namespace POSGardenia.Services
     {
         private const string Ink = "111827";
         private const string Muted = "6B7280";
-        private const string Accent = "C2410C";
+        private const string Accent = "0C3F23";       // the dark green of the logo
         private const string HeaderFill = "F3F4F6";
-        private const string CardFill = "FFF7ED";
+        private const string CardFill = "EFF6EA";     // a pale green to go with it
 
         private const double Left = 40;
         private const double Right = SimplePdf.PageWidth - 40;
@@ -51,7 +51,7 @@ namespace POSGardenia.Services
             }
         }
 
-        // Same report, saved to an exact file path (used by "Save as PDF" on the Reports page).
+        // Same report, saved to an exact file path (used by the Telegram reports).
         public void SaveReport(string filePath, DateTime reportDate)
         {
             BuildPdf(reportDate).Save(filePath);
@@ -59,14 +59,16 @@ namespace POSGardenia.Services
 
         public static string DefaultFileName(DateTime reportDate) => FileNameFor(reportDate);
 
-        public bool ReportExists(string reportFolder, DateTime reportDate)
+        // True when that day's report is in the folder and was written at or after the given time.
+        public bool IsSavedSince(string reportFolder, DateTime reportDate, DateTime since)
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(reportFolder))
                     return false;
 
-                return File.Exists(Path.Combine(reportFolder, FileNameFor(reportDate)));
+                string path = Path.Combine(reportFolder, FileNameFor(reportDate));
+                return File.Exists(path) && File.GetLastWriteTime(path) >= since;
             }
             catch
             {
@@ -84,9 +86,11 @@ namespace POSGardenia.Services
             decimal stockPurchases = _expenseRepository.GetStockPurchaseTotalByDate(dateText);   // money spent buying stock
             decimal net = sales - expenses;                                                       // stock purchases are not taken off
 
-            var paymentBreakdown = _paymentRepository.GetPaymentBreakdownBySingleDate(dateText) ?? new();
+            // zero values are left out of the report altogether: cards, rows and whole tables
+            var paymentBreakdown = (_paymentRepository.GetPaymentBreakdownBySingleDate(dateText) ?? new())
+                .Where(p => p.TotalAmount != 0).ToList();
             var soldItems = _billItemRepository.GetItemSalesReportBySingleDate(dateText) ?? new();
-            var allExpenses = _expenseRepository.GetByDate(dateText) ?? new();
+            var allExpenses = (_expenseRepository.GetByDate(dateText) ?? new()).Where(e => e.Amount != 0).ToList();
             var expenseList = allExpenses.Where(e => !e.IsStockPurchase).ToList();
             var purchaseList = allExpenses.Where(e => e.IsStockPurchase).ToList();
 
@@ -105,24 +109,36 @@ namespace POSGardenia.Services
             // ---- the totals: expenses and stock purchases side by side, apart
             decimal kitchenSales = _billItemRepository.GetKitchenSalesTotal(dateText);          // part of Total Sales
 
-            string[] labels = { "Total Sales", "Paid Bills", "Kitchen Items", "Expenses", "Stock Purchases", "Net Sale" };
-            string[] values = { Money(sales), paidBills.ToString(CultureInfo.InvariantCulture), Money(kitchenSales), Money(expenses), Money(stockPurchases), Money(net) };
+            var allCards = new (string Label, decimal Amount, string Value)[]
+            {
+                ("Total Sales", sales, Money(sales)),
+                ("Paid Bills", paidBills, paidBills.ToString(CultureInfo.InvariantCulture)),
+                ("Kitchen Items", kitchenSales, Money(kitchenSales)),
+                ("Expenses", expenses, Money(expenses)),
+                ("Stock Purchases", stockPurchases, Money(stockPurchases)),
+                ("Net Sale", net, Money(net))
+            };
+            var cards = allCards.Where(c => c.Amount != 0).ToList();
+
+            // every card keeps the same width however many there are, and they close up from the left
             double gap = 8;
-            double cardWidth = (Right - Left - gap * (labels.Length - 1)) / labels.Length;
-            for (int i = 0; i < labels.Length; i++)
+            double cardWidth = (Right - Left - gap * (allCards.Length - 1)) / allCards.Length;
+            for (int i = 0; i < cards.Count; i++)
             {
                 double x = Left + i * (cardWidth + gap);
                 pdf.Box(x, y, cardWidth, 50, CardFill);
-                pdf.Text(x + 8, y + 9, labels[i], 9, color: Muted);
+                pdf.Text(x + 8, y + 9, cards[i].Label, 9, color: Muted);
 
                 // big numbers shrink a little so they always fit inside the card
                 double size = 15;
-                while (size > 8 && SimplePdf.Measure(values[i], size, bold: true) > cardWidth - 16)
+                while (size > 8 && SimplePdf.Measure(cards[i].Value, size, bold: true) > cardWidth - 16)
                     size -= 0.5;
 
-                pdf.Text(x + 8, y + 26 + (15 - size) / 2, values[i], size, bold: true, color: i == labels.Length - 1 && net < 0 ? "B91C1C" : Ink);
+                bool loss = cards[i].Label == "Net Sale" && net < 0;
+                pdf.Text(x + 8, y + 26 + (15 - size) / 2, cards[i].Value, size, bold: true, color: loss ? "B91C1C" : Ink);
             }
-            y += 50 + 22;
+            if (cards.Count > 0)
+                y += 50 + 22;
 
             // ---- payment breakdown
             var payColumns = new[]
@@ -133,8 +149,9 @@ namespace POSGardenia.Services
             var payRows = paymentBreakdown
                 .Select(p => new[] { string.IsNullOrWhiteSpace(p.PaymentMethod) ? "UNKNOWN" : p.PaymentMethod, Money(p.TotalAmount) })
                 .ToList();
-            y = Table(pdf, y, "Payment Breakdown", payColumns, payRows, "No payments.",
-                paymentBreakdown.Count > 0 ? new[] { "Total", Money(paymentBreakdown.Sum(p => p.TotalAmount)) } : null);
+            if (payRows.Count > 0)
+                y = Table(pdf, y, "Payment Breakdown", payColumns, payRows, "No payments.",
+                    new[] { "Total", Money(paymentBreakdown.Sum(p => p.TotalAmount)) });
 
             // ---- sold items, by stock item
             var itemColumns = new[]
@@ -149,7 +166,7 @@ namespace POSGardenia.Services
             var categoryRows = new HashSet<string[]>();
             foreach (var category in soldItems.GroupBy(i => i.Category))
             {
-                var heading = new[] { category.Key.ToUpperInvariant(), "", "", Money(category.Sum(i => i.TotalSales)) };
+                var heading = new[] { category.Key.ToUpperInvariant(), "", "", MoneyUnlessZero(category.Sum(i => i.TotalSales)) };
                 categoryRows.Add(heading);
                 itemRows.Add(heading);
 
@@ -162,13 +179,14 @@ namespace POSGardenia.Services
                     if (SameWords(packs, sold))
                         packs = "";
 
-                    itemRows.Add(new[] { "   " + (i.Item ?? ""), sold, packs, Money(i.TotalSales) });
+                    itemRows.Add(new[] { "   " + (i.Item ?? ""), sold, packs, MoneyUnlessZero(i.TotalSales) });
                 }
             }
 
-            y = Table(pdf, y, "Items Sold", itemColumns, itemRows, "No items sold.",
-                soldItems.Count > 0 ? new[] { "Total", "", "", Money(soldItems.Sum(i => i.TotalSales)) } : null,
-                categoryRows.Contains);
+            if (itemRows.Count > 0)
+                y = Table(pdf, y, "Items Sold", itemColumns, itemRows, "No items sold.",
+                    new[] { "Total", "", "", MoneyUnlessZero(soldItems.Sum(i => i.TotalSales)) },
+                    categoryRows.Contains);
 
             // ---- expenses
             var expenseColumns = new[]
@@ -179,8 +197,9 @@ namespace POSGardenia.Services
             var expenseRows = expenseList
                 .Select(e => new[] { e.Description ?? "", Money(e.Amount) })
                 .ToList();
-            y = Table(pdf, y, "Expenses", expenseColumns, expenseRows, "No expenses.",
-                expenseList.Count > 0 ? new[] { "Total", Money(expenseList.Sum(e => e.Amount)) } : null);
+            if (expenseRows.Count > 0)
+                y = Table(pdf, y, "Expenses", expenseColumns, expenseRows, "No expenses.",
+                    new[] { "Total", Money(expenseList.Sum(e => e.Amount)) });
 
             // ---- stock purchases: their own table (only on days when stock was bought)
             if (purchaseList.Count > 0)
@@ -315,6 +334,8 @@ namespace POSGardenia.Services
             pdf.NewPage();
             return 40;
         }
+
+        private static string MoneyUnlessZero(decimal value) => value == 0 ? "" : Money(value);
 
         private static string Money(decimal value)
         {

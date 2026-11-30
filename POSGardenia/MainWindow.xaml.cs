@@ -33,9 +33,6 @@ namespace POSGardenia
 
         private readonly DailyReportService _dailyReportService = new();
         private DispatcherTimer? _dailyReportTimer;
-        private DateTime? _lastMissedReportCheck = null;      // the business day the catch-up last ran for
-        private readonly HashSet<DateTime> _openDayReportsMade = new();     // reports made while that business day was running
-        private readonly HashSet<DateTime> _closedDayReportsMade = new();   // the final report, made once the day had closed
 
         private readonly ObservableCollection<PosCartLine> _cart = new();
         private List<Product> _activeProducts = new();
@@ -64,7 +61,6 @@ namespace POSGardenia
             LoadPrinters();
             StartAutoBackupTimer();
             StartDailyReportTimer();
-            GenerateMissedReports();
             InitTelegram();
 
             LoadDefaultReportDates();
@@ -339,7 +335,6 @@ namespace POSGardenia
             {
                 CartItemsControl.Items.Refresh();
                 decimal cartTotal = _cart.Sum(x => x?.LineTotal ?? 0);
-                CartTotalTextBlock.Text = $"Cart Total: {cartTotal:F2}";
 
                 decimal alreadyPaid = _currentTargetBillId.HasValue
                     ? _paymentRepository.GetPaidTotalForBill(_currentTargetBillId.Value)
@@ -925,15 +920,18 @@ namespace POSGardenia
                 SendKitchenTicket(billId, tableName);
 
                 string visibleBillNo = GetVisibleBillNumber(billId);
+                // only what the cashier needs: "Paid now" and the balance only when this was not the whole bill
+                string paidText = amount == total
+                    ? $"\nTotal: {total:F2} ({paymentMethod})"
+                    : $"\nTotal: {total:F2}\nPaid now: {amount:F2} ({paymentMethod})";
                 string dueText = due > 0
                     ? $"\nDue balance: {due:F2} (bill stays open)"
-                    : "\nBill fully paid.";
+                    : "";
                 string changeText = change > 0
                     ? $"\nReceived: {received:F2}\n\nCHANGE: {change:F2}"
                     : "";
 
-                string paidMessage =
-                    $"Type: {saleTypeText}\nTable: {tableName}\nBill No: {visibleBillNo}\nTotal: {total:F2}\nPaid now: {amount:F2} ({paymentMethod}){dueText}{changeText}";
+                string paidMessage = $"Bill No: {visibleBillNo}{paidText}{dueText}{changeText}";
 
                 // Some customers do not need a receipt: ask, so paper is only used when wanted.
                 bool printReceipt = true;
@@ -2461,20 +2459,7 @@ namespace POSGardenia
                 BackupFolderTextBox.Text = _appSettings.BackupFolderPath ?? "";
                 BackupIntervalTextBox.Text = _appSettings.BackupIntervalMinutes.ToString();
 
-                if (!string.IsNullOrWhiteSpace(_appSettings.BackupFolderPath))
-                    BackupStatusTextBlock.Text = $"Backup folder: {_appSettings.BackupFolderPath}";
-                else
-                    BackupStatusTextBlock.Text = "Backup folder not selected.";
-
                 DailyReportFolderTextBox.Text = _appSettings.DailyReportFolderPath ?? "";
-                DailyReportTimeTextBox.Text = string.IsNullOrWhiteSpace(_appSettings.DailyReportTime)
-                    ? "23:00"
-                    : _appSettings.DailyReportTime;
-
-                if (!string.IsNullOrWhiteSpace(_appSettings.DailyReportFolderPath))
-                    DailyReportStatusTextBlock.Text = $"Daily report folder: {_appSettings.DailyReportFolderPath}";
-                else
-                    DailyReportStatusTextBlock.Text = "Daily report folder not selected.";
             }
             catch (Exception ex)
             {
@@ -2511,11 +2496,6 @@ namespace POSGardenia
                     printerNames.Contains(_appSettings.ReceiptPrinterName))
                 {
                     ReceiptPrinterComboBox.SelectedItem = _appSettings.ReceiptPrinterName;
-                    PrinterSettingsStatusTextBlock.Text = $"Saved printer: {_appSettings.ReceiptPrinterName}";
-                }
-                else
-                {
-                    PrinterSettingsStatusTextBlock.Text = "No saved receipt printer selected.";
                 }
             }
             catch (Exception ex)
@@ -2525,7 +2505,7 @@ namespace POSGardenia
         }
         private void ChooseDailyReportFolder_Click(object sender, RoutedEventArgs e)
         {
-            if (!RequireAccess(AppPermissions.SettingsReports, "change daily report settings"))
+            if (!RequireAccess(AppPermissions.SettingsReports, "change the daily report folder"))
                 return;
 
             try
@@ -2542,100 +2522,10 @@ namespace POSGardenia
                     return;
 
                 DailyReportFolderTextBox.Text = dialog.FolderName;
-                DailyReportStatusTextBlock.Text = "Folder chosen. Click Save Report Settings to use it.";
             }
             catch (Exception ex)
             {
                 AppMessage.Show("Failed to choose daily report folder.\n" + ex.Message);
-            }
-        }
-
-        private void SaveDailyReportSettings_Click(object sender, RoutedEventArgs e)
-        {
-            if (!RequireAccess(AppPermissions.SettingsReports, "change daily report settings"))
-                return;
-
-            try
-            {
-                string folder = DailyReportFolderTextBox.Text?.Trim() ?? "";
-                string reportTime = DailyReportTimeTextBox.Text?.Trim() ?? "";
-
-                if (string.IsNullOrWhiteSpace(folder))
-                {
-                    AppMessage.Show("Select daily report folder.");
-                    return;
-                }
-
-                if (!TimeSpan.TryParse(reportTime, out _))
-                {
-                    AppMessage.Show("Enter valid report time. Example: 23:00");
-                    return;
-                }
-
-                _appSettings.DailyReportFolderPath = folder;
-                _appSettings.DailyReportTime = reportTime;
-
-                _settingsService.Save(_appSettings);
-
-                DailyReportStatusTextBlock.Text = $"Daily report saved. Folder: {folder} | Time: {reportTime}";
-
-                StartDailyReportTimer();
-
-                AppMessage.Show("Daily report settings saved.");
-            }
-            catch (Exception ex)
-            {
-                AppMessage.Show("Failed to save daily report settings.\n" + ex.Message);
-            }
-        }
-
-        // Reports page: the PDF for the selected date. Goes to the daily report folder when one is set,
-        // otherwise asks where to save it. It is opened afterwards so it can be checked or printed.
-        private void SaveReportPdf_Click(object sender, RoutedEventArgs e)
-        {
-            if (!RequireAccess(AppPermissions.ReportsPdf, "save the report as PDF"))
-                return;
-
-            try
-            {
-                DateTime date = ReportDatePicker.SelectedDate ?? BusinessDay.Today;
-                string filePath;
-
-                string folder = _appSettings?.DailyReportFolderPath ?? "";
-                if (!string.IsNullOrWhiteSpace(folder))
-                {
-                    filePath = _dailyReportService.GenerateDailyReport(folder, date);
-                }
-                else
-                {
-                    var dialog = new Microsoft.Win32.SaveFileDialog
-                    {
-                        Title = "Save daily report",
-                        Filter = "PDF file (*.pdf)|*.pdf",
-                        FileName = DailyReportService.DefaultFileName(date)
-                    };
-
-                    if (dialog.ShowDialog() != true)
-                        return;
-
-                    filePath = dialog.FileName;
-                    _dailyReportService.SaveReport(filePath, date);
-                }
-
-                DailyReportStatusTextBlock.Text = $"Daily report saved: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{filePath}";
-
-                try
-                {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(filePath) { UseShellExecute = true });
-                }
-                catch
-                {
-                    AppMessage.Show("The PDF was saved here:\n" + filePath);
-                }
-            }
-            catch (Exception ex)
-            {
-                AppMessage.Show("Could not save the PDF.\n" + ex.Message);
             }
         }
 
@@ -2648,11 +2538,12 @@ namespace POSGardenia
             {
                 if (!BusinessDay.TryParse(BusinessDayEndsTextBox.Text, out TimeSpan ends))
                 {
-                    AppMessage.Show("Enter a time between 00:00 and 11:59, for example 05:00.");
+                    AppMessage.Show("Enter a time between 00:00 and 23:59, for example 00:59.");
                     return;
                 }
 
                 _appSettings.BusinessDayEnds = ends.ToString(@"hh\:mm");
+                _appSettings.DailyReportFolderPath = DailyReportFolderTextBox.Text?.Trim() ?? "";
                 _settingsService.Save(_appSettings);
                 BusinessDay.Configure(_appSettings.BusinessDayEnds);
                 BusinessDayEndsTextBox.Text = _appSettings.BusinessDayEnds;
@@ -2661,6 +2552,8 @@ namespace POSGardenia
                 ReportDatePicker.SelectedDate = BusinessDay.Today;
                 BillHistoryDatePicker.SelectedDate = BusinessDay.Today;
                 DailyStockDatePicker.SelectedDate = BusinessDay.Today;
+
+                SaveDueDailyReports();      // a corrected folder clears the warning at once
 
                 AppMessage.Show($"Saved. The day ends at {_appSettings.BusinessDayEnds}.");
             }
@@ -2672,153 +2565,91 @@ namespace POSGardenia
 
         private void GenerateTodayReport_Click(object sender, RoutedEventArgs e)
         {
-            if (!RequireAccess(AppPermissions.SettingsReports, "change daily report settings"))
+            if (!RequireAccess(AppPermissions.SettingsReports, "generate the daily report"))
                 return;
 
             GenerateDailyReportForDate(BusinessDay.Today, showMessage: true);
         }
 
+        // The daily report of a business day is saved in the report folder when that day has ended (the
+        // Business Day setting). If the computer was off then, it is saved the next time the program is open.
         private void StartDailyReportTimer()
         {
-            try
-            {
-                _dailyReportTimer?.Stop();
+            _dailyReportTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+            _dailyReportTimer.Tick += (s, e) => SaveDueDailyReports();
+            _dailyReportTimer.Start();
 
-                if (_appSettings == null || string.IsNullOrWhiteSpace(_appSettings.DailyReportFolderPath))
-                {
-                    DailyReportStatusTextBlock.Text = "Daily report auto generation not started. Folder not selected.";
-                    return;
-                }
-
-                _dailyReportTimer = new DispatcherTimer();
-                _dailyReportTimer.Interval = TimeSpan.FromMinutes(1);
-                _dailyReportTimer.Tick += (s, e) => CheckDailyReportSchedule();
-                _dailyReportTimer.Start();
-
-                DailyReportStatusTextBlock.Text =
-                    $"Daily report auto generation running. Time: {_appSettings.DailyReportTime}";
-            }
-            catch (Exception ex)
-            {
-                AppMessage.Show("Failed to start daily report timer.\n" + ex.Message);
-            }
+            SaveDueDailyReports();
         }
 
-        private void CheckDailyReportSchedule()
+        private string? _dailyReportError;      // shown in the orange bar until the report can be saved
+
+        // Looks back 31 days, only at days that had bills, payments or expenses. A report made while its day
+        // was still running (Generate Today Report) is made again once the day has ended.
+        // A failure never interrupts the till: it shows in the orange bar and is tried again in a minute.
+        private void SaveDueDailyReports()
         {
+            string? error = null;
+
             try
             {
-                if (_appSettings == null)
-                    return;
+                string folder = _appSettings.DailyReportFolderPath ?? "";
 
-                if (string.IsNullOrWhiteSpace(_appSettings.DailyReportFolderPath))
-                    return;
-
-                string reportTimeText = string.IsNullOrWhiteSpace(_appSettings.DailyReportTime)
-                    ? "23:00"
-                    : _appSettings.DailyReportTime;
-
-                if (!TimeSpan.TryParse(reportTimeText, out TimeSpan reportTime))
-                    return;
-
-                DateTime now = DateTime.Now;
-                DateTime today = BusinessDay.Of(now);
-
-                // A new business day (or the computer woke up from sleep): make up any older report that is missing.
-                if (_lastMissedReportCheck != today)
-                    GenerateMissedReports();
-
-                // Yesterday's and today's business day, from the due time on (a report time that passed while the
-                // computer was asleep is made as soon as it is awake). The open day is made once; a day that has
-                // closed is made once more as its final report, so sales after the report time are in it too.
-                foreach (var day in new[] { today.AddDays(-1), today })
+                // no folder chosen = no daily report files are wanted
+                if (!string.IsNullOrWhiteSpace(folder))
                 {
-                    var made = day < today ? _closedDayReportsMade : _openDayReportsMade;
-                    if (made.Contains(day) || now < ReportDueAt(day, reportTime))
-                        continue;
+                    DateTime today = BusinessDay.Today;
+                    var days = _billRepository.GetActivityDates(today.AddDays(-31), today.AddDays(-1));
 
-                    GenerateDailyReportForDate(day, showMessage: false);
-
-                    // only counted as done when the file really is there (a USB drive may not be plugged in yet: tried again next minute)
-                    if (_dailyReportService.ReportExists(_appSettings.DailyReportFolderPath, day))
-                        made.Add(day);
+                    if (days.Count > 0 && !BackupService.IsDriveAvailable(folder))
+                    {
+                        error = "the report drive is not connected.";
+                    }
+                    else
+                    {
+                        foreach (var day in days)
+                        {
+                            if (!_dailyReportService.IsSavedSince(folder, day, BusinessDay.EndOf(day)))
+                                error = GenerateDailyReportForDate(day, showMessage: false) ?? error;
+                        }
+                    }
                 }
             }
             catch (Exception ex)
             {
-                DailyReportStatusTextBlock.Text = "Daily report schedule failed: " + ex.Message;
+                error = ex.Message;
             }
+
+            _dailyReportError = error;
+            RefreshBackupBanner();
         }
 
-        // When the report of a business day is due. A morning time (before 12:00) reports the day that closed
-        // that morning (05:30 -> yesterday's, complete); an afternoon or evening time reports the day still open
-        // (23:50 -> today's, sales after it are added by the refresh at the next start).
-        private static DateTime ReportDueAt(DateTime day, TimeSpan reportTime)
-        {
-            return reportTime < TimeSpan.FromHours(12)
-                ? day.Date.AddDays(1) + reportTime
-                : day.Date + reportTime;
-        }
-
-        // Makes the reports of older business days that were never made (the computer was off or asleep at the
-        // report time). Looks back 31 days and only at days that had bills, payments or expenses.
-        private void GenerateMissedReports()
+        // Returns why it failed, or null.
+        private string? GenerateDailyReportForDate(DateTime date, bool showMessage)
         {
             try
             {
-                if (_appSettings == null || string.IsNullOrWhiteSpace(_appSettings.DailyReportFolderPath))
-                    return;
-
-                string folder = _appSettings.DailyReportFolderPath;
-                DateTime today = BusinessDay.Today;
-                int made = 0;
-
-                // yesterday and today are looked after by the schedule (CheckDailyReportSchedule)
-                foreach (var day in _billRepository.GetActivityDates(today.AddDays(-31), today.AddDays(-2)))
-                {
-                    if (_dailyReportService.ReportExists(folder, day))
-                        continue;
-
-                    _dailyReportService.GenerateDailyReport(folder, day);
-                    made++;
-                }
-
-                _lastMissedReportCheck = today;
-
-                if (made > 0)
-                    DailyReportStatusTextBlock.Text = $"{made} missed daily report(s) generated.";
-            }
-            catch
-            {
-                // do not block the app; tried again on the next minute tick
-            }
-        }
-
-        private void GenerateDailyReportForDate(DateTime date, bool showMessage)
-        {
-            try
-            {
-                if (_appSettings == null || string.IsNullOrWhiteSpace(_appSettings.DailyReportFolderPath))
+                string folder = _appSettings.DailyReportFolderPath ?? "";
+                if (string.IsNullOrWhiteSpace(folder))
                 {
                     if (showMessage)
-                        AppMessage.Show("Daily report folder is not selected.");
-                    return;
+                        AppMessage.Show("Choose a report folder and click Save first.");
+                    return null;
                 }
 
-                string filePath = _dailyReportService.GenerateDailyReport(_appSettings.DailyReportFolderPath, date);
-
-                DailyReportStatusTextBlock.Text =
-                    $"Daily report generated: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{filePath}";
+                _dailyReportService.GenerateDailyReport(folder, date);
 
                 if (showMessage)
                     AppMessage.Show("Daily report generated successfully.");
+
+                return null;
             }
             catch (Exception ex)
             {
-                DailyReportStatusTextBlock.Text = "Daily report failed: " + ex.Message;
-
                 if (showMessage)
                     AppMessage.Show("Daily report failed.\n" + ex.Message);
+
+                return ex.Message;
             }
         }
 
@@ -2839,7 +2670,6 @@ namespace POSGardenia
                 _appSettings.ReceiptPrinterName = selectedPrinter;
                 _settingsService.Save(_appSettings);
 
-                PrinterSettingsStatusTextBlock.Text = $"Saved printer: {selectedPrinter}";
                 AppMessage.Show("Printer settings saved.");
             }
             catch (Exception ex)
@@ -2889,11 +2719,6 @@ namespace POSGardenia
                 return;
 
             BackupFolderTextBox.Text = dialog.FolderName;
-
-            var risk = BackupService.DescribeFolderRisk(dialog.FolderName, DatabaseHelper.GetDatabasePath());
-            BackupStatusTextBlock.Text = risk == null
-                ? "Folder chosen. Click Save Backup Settings to use it."
-                : "Folder chosen. Note: " + risk;
         }
 
         private void SaveBackupSettings_Click(object sender, RoutedEventArgs e)
@@ -2921,8 +2746,6 @@ namespace POSGardenia
                 _appSettings.BackupIntervalMinutes = minutes;
 
                 _settingsService.Save(_appSettings);
-
-                BackupStatusTextBlock.Text = $"Backup saved. Folder: {folder} | Interval: {minutes} minutes";
 
                 StartAutoBackupTimer();
                 RefreshBackupBanner();
@@ -2963,8 +2786,6 @@ namespace POSGardenia
                 _backupTimer.Interval = TimeSpan.FromMinutes(minutes);
                 _backupTimer.Tick += (s, e) => RunBackup(showMessage: false, force: true);
                 _backupTimer.Start();
-
-                BackupStatusTextBlock.Text = $"Auto backup running every {minutes} minutes.";
             }
             catch (Exception ex)
             {
@@ -2988,9 +2809,6 @@ namespace POSGardenia
 
                 _lastBackupAt = DateTime.Now;
                 _lastBackupError = null;
-
-                BackupStatusTextBlock.Text = $"Last backup: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{result.Path}"
-                    + (result.Warning == null ? "" : "\n" + result.Warning);
                 RefreshBackupBanner();
 
                 if (showMessage)
@@ -3001,7 +2819,6 @@ namespace POSGardenia
             catch (Exception ex)
             {
                 _lastBackupError = ex.Message;
-                BackupStatusTextBlock.Text = "Backup failed: " + ex.Message;
                 RefreshBackupBanner();
 
                 if (showMessage)
@@ -3009,15 +2826,20 @@ namespace POSGardenia
             }
         }
 
-        // The orange bar at the top: visible whenever backups are not properly protected.
+        // The orange bar at the top: visible whenever backups are not properly protected, or a daily report
+        // could not be saved.
         private void RefreshBackupBanner()
         {
-            string? message = _lastBackupError != null
+            string? backup = _lastBackupError != null
                 ? "Backup FAILED: " + _lastBackupError
                 : BackupService.DescribeFolderRisk(_appSettings?.BackupFolderPath, DatabaseHelper.GetDatabasePath());
 
-            BackupWarningTextBlock.Text = message == null ? "" : "⚠ " + message + "   (tap to open Settings)";
-            BackupWarningBanner.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
+            string? report = _dailyReportError != null ? "Daily report NOT saved: " + _dailyReportError : null;
+
+            string message = string.Join("\n⚠ ", new[] { backup, report }.Where(m => m != null));
+
+            BackupWarningTextBlock.Text = message == "" ? "" : "⚠ " + message + "   (tap to open Settings)";
+            BackupWarningBanner.Visibility = message == "" ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void BackupWarningBanner_Tapped(object sender, System.Windows.Input.MouseButtonEventArgs e)

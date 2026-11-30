@@ -165,6 +165,9 @@ namespace POSGardenia
                 return;
 
             ShowLogin();
+
+            // the owner's sales so far, sent in the background
+            _ = SendTelegramOnLeave();
         }
 
         // The signed-in badge: a coloured circle with their initials, a greeting, their name and Admin / Staff.
