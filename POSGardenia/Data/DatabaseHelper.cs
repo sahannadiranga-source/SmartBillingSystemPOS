@@ -51,13 +51,6 @@ namespace POSGardenia.Data
                     try { alterBills2.ExecuteNonQuery(); } catch { }
                 }
 
-                // An optional note written when a bill is only partly paid (who owes it, when it will be paid...).
-                using (var alterBills3 = connection.CreateCommand())
-                {
-                    alterBills3.CommandText = "ALTER TABLE Bills ADD COLUMN Remark TEXT NULL;";
-                    try { alterBills3.ExecuteNonQuery(); } catch { }
-                }
-
                 // IsDeleted is separate from IsActive: a deactivated row is hidden from
                 // POS/pickers but still shown (unticked) in Management for reactivation.
                 // A deleted row is hidden everywhere, but the row itself is kept forever
@@ -281,6 +274,14 @@ namespace POSGardenia.Data
                             LastLoginAt TEXT NULL
                         );";
                     createUsers.ExecuteNonQuery();
+                }
+
+                // An optional note written when a bill is only partly paid (who owes it, when it will be paid...).
+                // Added after the tables are created, so a brand-new database has it on its first start.
+                using (var alterBills3 = connection.CreateCommand())
+                {
+                    alterBills3.CommandText = "ALTER TABLE Bills ADD COLUMN Remark TEXT NULL;";
+                    try { alterBills3.ExecuteNonQuery(); } catch { }
                 }
 
                 // An expense made by buying stock (Inventory > Stock Items > Add stock with a purchase amount).

@@ -258,6 +258,45 @@ namespace POSGardenia.Data
             return items;
         }
 
+        // The cashier chose "No KOT": the lines count as handled, without a ticket number or sent time.
+        public void MarkKitchenItemsSkipped(List<int> billItemIds)
+        {
+            using var connection = DatabaseHelper.GetConnection();
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+
+            foreach (int id in billItemIds)
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "UPDATE BillItems SET IsKitchenPrinted = 1 WHERE Id = @id;";
+                command.Parameters.AddWithValue("@id", id);
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+        // What the kitchen items sold for on a business day (same bills as the Items Sold report).
+        public decimal GetKitchenSalesTotal(string reportDate)
+        {
+            using var connection = DatabaseHelper.GetConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = $@"
+                SELECT IFNULL(SUM(bi.UnitPrice * bi.Quantity), 0)
+                FROM BillItems bi
+                INNER JOIN Products p ON bi.ProductId = p.Id
+                INNER JOIN (SELECT BillId, MIN(PaidAt) AS FirstPaidAt FROM Payments GROUP BY BillId) pay ON bi.BillId = pay.BillId
+                WHERE bi.Status = 'ACTIVE'
+                  AND p.IsKitchenItem = 1
+                  AND {BusinessDay.Sql("pay.FirstPaidAt")} = date(@reportDate);";
+            command.Parameters.AddWithValue("@reportDate", reportDate);
+
+            return Convert.ToDecimal(command.ExecuteScalar());
+        }
+
         // True when this bill already sent kitchen items (so the next ticket is an add-on).
         public bool HasSentKitchenItems(int billId)
         {
@@ -273,6 +312,7 @@ namespace POSGardenia.Data
           AND bi.Status = 'ACTIVE'
           AND p.IsKitchenItem = 1
           AND bi.IsKitchenPrinted = 1
+          AND bi.KotSentAt IS NOT NULL
         LIMIT 1;";
             command.Parameters.AddWithValue("@billId", billId);
 

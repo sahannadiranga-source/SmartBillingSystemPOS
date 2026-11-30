@@ -856,7 +856,7 @@
 								   FontWeight="Bold"
 								   Margin="0,0,0,16"/>
 
-						<UniformGrid Grid.Row="1" Columns="5" Margin="0,0,0,16">
+						<UniformGrid Grid.Row="1" Columns="6" Margin="0,0,0,16">
 							<Border Style="{StaticResource CardStyle}">
 								<StackPanel>
 									<TextBlock Text="Selected Day Sales"
@@ -926,6 +926,19 @@
 											   Foreground="#FFC2410C"
 											   Margin="0,14,0,0"
 											   TextWrapping="Wrap"/>
+								</StackPanel>
+							</Border>
+
+							<Border Style="{StaticResource CardStyle}">
+								<StackPanel>
+									<TextBlock Text="Kitchen Items"
+											   FontSize="16"
+											   Foreground="{StaticResource MutedBrush}"/>
+									<TextBlock x:Name="KitchenSalesTextBlock"
+											   Text="0.00"
+											   FontSize="28"
+											   FontWeight="Bold"
+											   Margin="0,8,0,0"/>
 								</StackPanel>
 							</Border>
 						</UniformGrid>
@@ -1654,6 +1667,10 @@
                                     <CheckBox x:Name="AskReceiptCheckBox"
                                               Content="Ask before printing a receipt after payment"
                                               IsChecked="True"/>
+                                    <CheckBox x:Name="AskKotCheckBox"
+                                              Content="Ask before sending the kitchen order"
+                                              IsChecked="True"
+                                              Margin="0,14,0,0"/>
                                 </StackPanel>
                             </Border>
 

@@ -103,11 +103,13 @@ namespace POSGardenia.Services
             y += 16;
 
             // ---- the totals: expenses and stock purchases side by side, apart
-            string[] labels = { "Total Sales", "Paid Bills", "Expenses", "Stock Purchases", "Net Sale" };
-            string[] values = { Money(sales), paidBills.ToString(CultureInfo.InvariantCulture), Money(expenses), Money(stockPurchases), Money(net) };
+            decimal kitchenSales = _billItemRepository.GetKitchenSalesTotal(dateText);          // part of Total Sales
+
+            string[] labels = { "Total Sales", "Paid Bills", "Kitchen Items", "Expenses", "Stock Purchases", "Net Sale" };
+            string[] values = { Money(sales), paidBills.ToString(CultureInfo.InvariantCulture), Money(kitchenSales), Money(expenses), Money(stockPurchases), Money(net) };
             double gap = 8;
-            double cardWidth = (Right - Left - gap * 4) / 5;
-            for (int i = 0; i < 5; i++)
+            double cardWidth = (Right - Left - gap * (labels.Length - 1)) / labels.Length;
+            for (int i = 0; i < labels.Length; i++)
             {
                 double x = Left + i * (cardWidth + gap);
                 pdf.Box(x, y, cardWidth, 50, CardFill);
@@ -118,7 +120,7 @@ namespace POSGardenia.Services
                 while (size > 8 && SimplePdf.Measure(values[i], size, bold: true) > cardWidth - 16)
                     size -= 0.5;
 
-                pdf.Text(x + 8, y + 26 + (15 - size) / 2, values[i], size, bold: true, color: i == 4 && net < 0 ? "B91C1C" : Ink);
+                pdf.Text(x + 8, y + 26 + (15 - size) / 2, values[i], size, bold: true, color: i == labels.Length - 1 && net < 0 ? "B91C1C" : Ink);
             }
             y += 50 + 22;
 

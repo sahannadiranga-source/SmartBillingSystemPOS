@@ -1685,6 +1685,7 @@ namespace POSGardenia
                 int paidBills = _paymentRepository.GetPaidBillCountBySingleDate(reportDate);
 
                 TodaySalesTextBlock.Text = sales.ToString("F2");
+                KitchenSalesTextBlock.Text = _billItemRepository.GetKitchenSalesTotal(reportDate).ToString("F2");
                 TodayBillCountTextBlock.Text = paidBills.ToString();
                 OpenBillsCountTextBlock.Text = _billRepository.GetOpenBillsCount().ToString();
 
@@ -2409,6 +2410,7 @@ namespace POSGardenia
                 BusinessDayEndsTextBox.Text = BusinessDay.Ends.ToString(@"hh\:mm");
                 CustomerDisplayCheckBox.IsChecked = _appSettings.CustomerDisplayEnabled;
                 AskReceiptCheckBox.IsChecked = _appSettings.AskBeforePrintingReceipt;
+                AskKotCheckBox.IsChecked = _appSettings.AskBeforeSendingKot;
 
                 BackupFolderTextBox.Text = _appSettings.BackupFolderPath ?? "";
                 BackupIntervalTextBox.Text = _appSettings.BackupIntervalMinutes.ToString();

@@ -18,14 +18,30 @@ namespace POSGardenia
 
         private const string SameAsReceiptPrinter = "(Same as receipt printer)";
 
-        // Sends the unsent kitchen items of a bill. True = nothing to send, or it printed.
-        private bool SendKitchenTicket(int billId, string tableName)
+        // Sends the unsent kitchen items of a bill. True = nothing to send, it printed, or the cashier said no ticket.
+        // ask = false when the person pressed Send to Kitchen themselves.
+        private bool SendKitchenTicket(int billId, string tableName, bool ask = true)
         {
             try
             {
                 var pending = _billItemRepository.GetPendingKitchenItemsByBillId(billId);
                 if (pending.Count == 0)
                     return true;
+
+                if (ask && _appSettings.AskBeforeSendingKot)
+                {
+                    string items = string.Join("\n", pending
+                        .GroupBy(x => x.ProductName)
+                        .Select(g => $"{g.Sum(x => x.Quantity):0.##} x {g.Key}"));
+
+                    if (!AppMessage.Confirm("Send to kitchen?", $"Table: {tableName}\n\n{items}", "Send KOT", "No KOT"))
+                    {
+                        // not wanted: they are not left waiting, so they do not turn up on the next ticket
+                        // (Tables > Send to Kitchen can still print the whole list)
+                        _billItemRepository.MarkKitchenItemsSkipped(pending.Select(x => x.Id).ToList());
+                        return true;
+                    }
+                }
 
                 bool addOn = _billItemRepository.HasSentKitchenItems(billId);
                 var ticket = BuildKitchenTicket(billId, tableName, pending, addOn ? KitchenTicketKind.AddOn : KitchenTicketKind.New);
@@ -105,7 +121,7 @@ namespace POSGardenia
 
                 if (_billItemRepository.GetPendingKitchenItemsByBillId(billId).Count > 0)
                 {
-                    if (SendKitchenTicket(billId, tableName))
+                    if (SendKitchenTicket(billId, tableName, ask: false))
                         AppMessage.Show("Sent to the kitchen.");
                     return;
                 }

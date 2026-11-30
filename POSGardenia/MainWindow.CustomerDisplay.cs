@@ -23,6 +23,8 @@ namespace POSGardenia
 
             AskReceiptCheckBox.Checked += (_, _) => PrintingOptions_Changed();
             AskReceiptCheckBox.Unchecked += (_, _) => PrintingOptions_Changed();
+            AskKotCheckBox.Checked += (_, _) => PrintingOptions_Changed();
+            AskKotCheckBox.Unchecked += (_, _) => PrintingOptions_Changed();
 
             // a screen plugged in or out while the program is running
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -57,6 +59,7 @@ namespace POSGardenia
             try
             {
                 _appSettings.AskBeforePrintingReceipt = AskReceiptCheckBox.IsChecked == true;
+                _appSettings.AskBeforeSendingKot = AskKotCheckBox.IsChecked == true;
                 _settingsService.Save(_appSettings);
             }
             catch (Exception ex)
