@@ -50,6 +50,7 @@ namespace POSGardenia
             // which time the business day ends at, before any screen picks "today"
             BusinessDay.Configure(_settingsService.Load().BusinessDayEnds);
 
+            InitModernLook();
             WireProductSetupControls();
             WireInventoryControls();
             WirePosPaymentControls();
@@ -132,10 +133,8 @@ namespace POSGardenia
 
                 bool selected = (button.Tag as int?) == _selectedCategoryId;
 
-                button.Background = selected
-                    ? new SolidColorBrush(Color.FromRgb(31, 111, 235))
-                    : new SolidColorBrush(Color.FromRgb(226, 232, 240));
-                button.Foreground = selected ? Brushes.White : Brushes.Black;
+                button.Background = (Brush)FindResource(selected ? "PrimaryBrush" : "ButtonNeutralBrush");
+                button.Foreground = selected ? Brushes.White : (Brush)FindResource("InkBrush");
             }
         }
 
@@ -325,7 +324,7 @@ namespace POSGardenia
         private void FitProductTiles()
         {
             // room for the scroll bar is always kept, so the buttons do not jump when it appears
-            double available = ProductScrollViewer.ActualWidth - SystemParameters.VerticalScrollBarWidth - 2;
+            double available = ProductScrollViewer.ActualWidth - 26 - 2;   // 20 = the width of a scroll bar (Themes/Modern.xaml)
             if (available <= 0)
                 return;
 
@@ -391,6 +390,14 @@ namespace POSGardenia
                 {
                     PosModeTextBlock.Text = "Mode: New Sale";
                 }
+
+                // A table can only be picked while there is something in the cart. When the cart empties (Clear Cart,
+                // last item removed, bill saved or paid) the pick is cleared too, so the next sale can never be
+                // added to a table chosen earlier by mistake.
+                bool hasItems = _cart.Count > 0;
+                PosTableComboBox.IsEnabled = hasItems;
+                if (!hasItems)
+                    PosTableComboBox.SelectedIndex = -1;
 
                 UpdateCustomerDisplay();
             }
@@ -778,8 +785,8 @@ namespace POSGardenia
             foreach (var button in new[] { PosCashButton, PosCardButton })
             {
                 bool chosen = string.Equals(PosQuickPaymentMethodComboBox.SelectedItem as string, button.Tag as string, StringComparison.OrdinalIgnoreCase);
-                button.Background = chosen ? (Brush)FindResource("PrimaryBrush") : new SolidColorBrush(Color.FromRgb(226, 232, 240));
-                button.Foreground = chosen ? Brushes.White : new SolidColorBrush(Color.FromRgb(15, 23, 42));
+                button.Background = (Brush)FindResource(chosen ? "PrimaryBrush" : "ButtonNeutralBrush");
+                button.Foreground = chosen ? Brushes.White : (Brush)FindResource("InkBrush");
             }
         }
 
@@ -1276,8 +1283,12 @@ namespace POSGardenia
                     if (!TryReadPackSize(out bool setPack, out decimal? packSize))
                         return;
 
+                    if (!ConfirmMainItemUnitChange(mainItem, unit))
+                        return;
+
                     _productSetupService.CreateTrackedProduct(
-                        name, selectedCategory.Id, price, mainItem, unit, used, setPack, packSize);
+                        name, selectedCategory.Id, price, mainItem, unit, used, setPack, packSize,
+                        allowUnitChange: _currentUser?.IsAdmin == true);
                 }
                 else
                 {
@@ -1330,6 +1341,9 @@ namespace POSGardenia
                 if (!TryReadPackSize(out setPack, out packSize))
                     return;
 
+                if (!ConfirmMainItemUnitChange(trackedMainItem, unit))
+                    return;
+
                 mainItem = trackedMainItem;
             }
 
@@ -1344,7 +1358,9 @@ namespace POSGardenia
 
             if (CanTrackStock)
             {
-                _productSetupService.UpdateProduct(updatedProduct, mainItem, unit, used, setPack, packSize);
+                _productSetupService.UpdateProduct(
+                    updatedProduct, mainItem, unit, used, setPack, packSize,
+                    allowUnitChange: _currentUser?.IsAdmin == true);
             }
             else
             {
@@ -1498,7 +1514,8 @@ namespace POSGardenia
             MainItemComboBox.Text = text;
         }
 
-        // An existing main item fixes the unit (shown, not editable); a new name lets you choose it.
+        // An existing main item shows its unit; only an administrator can change it (asked to confirm when saving).
+        // A new name lets anyone choose the unit.
         private void UpdateMainItemUnit()
         {
             if (MainItemComboBox == null || MainItemUnitComboBox == null || TrackStockCheckBox == null)
@@ -1509,7 +1526,7 @@ namespace POSGardenia
             if (existing != null)
             {
                 MainItemUnitComboBox.Text = existing.TrackingUnit;
-                MainItemUnitComboBox.IsEnabled = false;
+                MainItemUnitComboBox.IsEnabled = TrackStockCheckBox.IsChecked == true && _currentUser?.IsAdmin == true;
             }
             else
             {
@@ -1517,6 +1534,25 @@ namespace POSGardenia
             }
 
             UpdatePackField(existing);
+        }
+
+        // An administrator changed the unit of an existing main item: say what that does, and ask before saving.
+        // Returns false when they cancel. Nothing to ask when the unit is not being changed.
+        private bool ConfirmMainItemUnitChange(string mainItem, string unit)
+        {
+            if (_currentUser?.IsAdmin != true || !_mainItems.TryGetValue(mainItem, out var existing))
+                return true;
+
+            if (string.Equals(existing.TrackingUnit, unit, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return AppMessage.Confirm(
+                "Change what it is counted in?",
+                $"'{existing.Name}' is counted in {existing.TrackingUnit}. Change it to {unit}?\n\n" +
+                "The stock already counted and the 'Stock used per sale' of other products using this item are NOT converted. " +
+                "Check them after the change.",
+                "Change to " + unit,
+                kind: DialogKind.Warning);
         }
 
         private StockItem? CurrentExistingMainItem()
@@ -1829,6 +1865,7 @@ namespace POSGardenia
                 LoadReports();
                 LoadPosTables();
                 SyncTablesTabAfterBillChange();
+                RefreshBillHistory();
             }
             catch (Exception ex)
             {
@@ -2178,9 +2215,11 @@ namespace POSGardenia
                     {
                         CornerRadius = new CornerRadius(12),
                         BorderThickness = new Thickness(1),
-                        BorderBrush = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                        BorderBrush = (_selectedTablesBill != null && _selectedTablesBill.Id == bill.Id)
+                            ? (Brush)FindResource("PrimarySoftBorderBrush")
+                            : (Brush)FindResource("BorderBrushSoft"),
                         Background = (_selectedTablesBill != null && _selectedTablesBill.Id == bill.Id)
-                            ? new SolidColorBrush(Color.FromRgb(219, 234, 254))
+                            ? (Brush)FindResource("PrimarySoftBrush")
                             : Brushes.White,
                         Padding = new Thickness(18),
                         Margin = new Thickness(0, 0, 0, 14),
@@ -2995,25 +3034,39 @@ namespace POSGardenia
         }
 
 
-        private void SearchBillHistoryByDate_Click(object sender, RoutedEventArgs e)
+        // The bill number last searched for; null = the list shows the picked date.
+        private string? _historyNumberQuery;
+
+        // Reloads the History list by itself (when the tab is opened, the date changes, or a bill is saved / paid / voided),
+        // so the Search buttons are only needed to look at another date or bill. The picked bill stays picked.
+        private void RefreshBillHistory()
         {
             try
             {
-                var selectedDate = BillHistoryDatePicker.SelectedDate ?? BusinessDay.Today;
-                string dateText = selectedDate.ToString("yyyy-MM-dd");
+                int? keepId = _selectedHistoryBill?.Id;
 
-                var bills = _billRepository.GetBillHistoryByDate(dateText);
+                var bills = _historyNumberQuery != null
+                    ? _billRepository.SearchBillHistoryByVisibleBillNumber(_historyNumberQuery)
+                    : _billRepository.GetBillHistoryByDate((BillHistoryDatePicker.SelectedDate ?? BusinessDay.Today).ToString("yyyy-MM-dd"));
 
                 BillHistoryDataGrid.ItemsSource = null;
                 BillHistoryDataGrid.ItemsSource = bills;
 
-                BillHistoryItemsDataGrid.ItemsSource = null;
-                BillHistorySelectedTitleTextBlock.Text = "Select a bill";
-                _selectedHistoryBill = null;
+                var same = keepId.HasValue ? bills.FirstOrDefault(b => b.Id == keepId.Value) : null;
+                if (same != null)
+                {
+                    BillHistoryDataGrid.SelectedItem = same;   // shows its items again (see BillHistoryDataGrid_SelectionChanged)
+                }
+                else
+                {
+                    BillHistoryItemsDataGrid.ItemsSource = null;
+                    BillHistorySelectedTitleTextBlock.Text = "Select a bill";
+                    _selectedHistoryBill = null;
+                }
             }
-            catch (Exception ex)
+            catch
             {
-                AppMessage.Show("Failed to search bill history by date.\n" + ex.Message);
+                // a refresh in the background must never show an error box
             }
         }
 
@@ -3023,12 +3076,15 @@ namespace POSGardenia
             {
                 string searchText = BillHistorySearchTextBox.Text?.Trim() ?? "";
 
+                // nothing typed: back to the bills of the picked date
                 if (string.IsNullOrWhiteSpace(searchText))
                 {
-                    AppMessage.Show("Enter bill number or internal bill id.");
+                    _historyNumberQuery = null;
+                    RefreshBillHistory();
                     return;
                 }
 
+                _historyNumberQuery = searchText;
                 var bills = _billRepository.SearchBillHistoryByVisibleBillNumber(searchText);
 
                 BillHistoryDataGrid.ItemsSource = null;

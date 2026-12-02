@@ -63,6 +63,17 @@ namespace POSGardenia.Data
             command.ExecuteNonQuery();
         }
 
+        // Changes what the item is counted in (ml / bottle / unit). Only the label changes: quantities are not converted.
+        public void UpdateTrackingUnit(SqliteConnection connection, SqliteTransaction transaction, int id, string unit)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE StockItems SET TrackingUnit = @unit WHERE Id = @id;";
+            command.Parameters.AddWithValue("@id", id);
+            command.Parameters.AddWithValue("@unit", unit);
+            command.ExecuteNonQuery();
+        }
+
         public StockItem? GetById(int id)
         {
             using var connection = DatabaseHelper.GetConnection();

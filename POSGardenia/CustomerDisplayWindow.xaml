@@ -83,12 +83,12 @@
                     </ItemsControl>
                 </ScrollViewer>
 
-                <Border Grid.Row="3" Background="#FFF1F5F9" BorderBrush="#FF1F6FEB" BorderThickness="0,4,0,0" Padding="28,10">
+                <Border Grid.Row="3" Background="#FFF1F5F9" BorderBrush="#FF15803D" BorderThickness="0,4,0,0" Padding="28,10">
                     <StackPanel>
                         <Grid>
                             <TextBlock Text="TOTAL" VerticalAlignment="Center" FontSize="38" FontWeight="SemiBold" Foreground="#FF475569"/>
                             <TextBlock x:Name="TotalText" Text="0.00" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                       FontSize="80" FontWeight="Bold" Foreground="#FF1F6FEB"/>
+                                       FontSize="80" FontWeight="Bold" Foreground="#FF15803D"/>
                         </Grid>
                         <Grid x:Name="BalanceRow" Visibility="Collapsed" Margin="0,2,0,0">
                             <TextBlock x:Name="PaidText" VerticalAlignment="Center" FontSize="28" Foreground="#FF475569"/>

@@ -28,7 +28,7 @@ namespace POSGardenia
 
             ProductsDataGrid.AutoGeneratingColumn += ProductsGrid_AutoGeneratingColumn;
             BillHistoryDataGrid.AutoGeneratingColumn += BillHistoryGrid_AutoGeneratingColumn;
-            BillHistoryItemsDataGrid.AutoGeneratingColumn += BillItemsGrid_AutoGeneratingColumn;
+            BillHistoryItemsDataGrid.AutoGeneratingColumn += HistoryItemsGrid_AutoGeneratingColumn;
             SelectedBillItemsDataGrid.AutoGeneratingColumn += TablesItemsGrid_AutoGeneratingColumn;
             ExpensesDataGrid.AutoGeneratingColumn += ExpensesGrid_AutoGeneratingColumn;
             ExpensesDataGrid.LoadingRow += ExpensesDataGrid_LoadingRow;
@@ -62,6 +62,24 @@ namespace POSGardenia
                 // Nested tab controls bubble their own SelectionChanged; only react to the main one.
                 if (ReferenceEquals(e.OriginalSource, MainTabControl) && InventoryTabItem.IsSelected)
                     RefreshInventory();
+
+                // the bills made since the History tab was last open show at once
+                // Opening the tab always starts at today's bills (an earlier day or bill number picked before is forgotten).
+                if (ReferenceEquals(e.OriginalSource, MainTabControl) && HistoryTab.IsSelected)
+                {
+                    _historyNumberQuery = null;
+                    BillHistorySearchTextBox.Clear();
+                    _selectedHistoryBill = null;
+                    BillHistoryDatePicker.SelectedDate = BusinessDay.Today;
+                    RefreshBillHistory();
+                }
+            };
+
+            // another date picked: the list follows it (no need to press Search Date)
+            BillHistoryDatePicker.SelectedDateChanged += (_, _) =>
+            {
+                _historyNumberQuery = null;
+                RefreshBillHistory();
             };
         }
 
@@ -72,10 +90,43 @@ namespace POSGardenia
             if (e.Cancel)
                 return;
 
-            if (e.PropertyName == nameof(BillHistoryDisplay.PaymentStatus))
-                e.Column.Header = "Status";
-            else if (e.PropertyName == nameof(BillHistoryDisplay.BillTypeText))
-                e.Column.Header = "Bill Type";
+            // the bill number already holds the date it was made, so Created is not shown
+            if (e.PropertyName == nameof(BillHistoryDisplay.CreatedAt))
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            // the headings, in plain words
+            string? header = e.PropertyName switch
+            {
+                nameof(BillHistoryDisplay.VisibleBillNumber) => "Bill No",
+                nameof(BillHistoryDisplay.BillTypeText) => "Bill Type",
+                nameof(BillHistoryDisplay.PaymentStatus) => "Status",
+                nameof(BillHistoryDisplay.CashAmount) => "Cash",
+                nameof(BillHistoryDisplay.CardAmount) => "Card",
+                nameof(BillHistoryDisplay.TotalAmount) => "Total",
+                nameof(BillHistoryDisplay.DueAmount) => "Due",
+                nameof(BillHistoryDisplay.CreatedAt) => "Created",
+                nameof(BillHistoryDisplay.PaidAt) => "Paid",
+                _ => null
+            };
+            if (header != null)
+                e.Column.Header = header;
+
+            // The columns share the width of the table (a weight each, with a smallest width), so on a normal screen
+            // all of them show and nothing has to be scrolled sideways.
+            (double weight, double min) = e.PropertyName switch
+            {
+                nameof(BillHistoryDisplay.VisibleBillNumber) => (1.0, 128.0),
+                nameof(BillHistoryDisplay.BillTypeText) => (1.1, 104.0),
+                nameof(BillHistoryDisplay.PaymentStatus) => (1.2, 120.0),
+                nameof(BillHistoryDisplay.Remark) => (1.4, 100.0),
+                nameof(BillHistoryDisplay.CreatedAt) or nameof(BillHistoryDisplay.PaidAt) => (1.6, 150.0),
+                _ => (1.0, 84.0)
+            };
+            e.Column.Width = new DataGridLength(weight, DataGridLengthUnitType.Star);
+            e.Column.MinWidth = min;
         }
 
         // The items of a bill (History and Tables): what was sold and for how much. The id, the line status and the
@@ -84,6 +135,27 @@ namespace POSGardenia
         {
             if (e.PropertyName is nameof(BillItemDisplay.Id) or nameof(BillItemDisplay.Status) or nameof(BillItemDisplay.IsKitchenPrinted))
                 e.Cancel = true;
+        }
+
+        // History: the same four columns as the Tables page, a little narrower so the small panel needs no side scroll.
+        private static void HistoryItemsGrid_AutoGeneratingColumn(object? sender, DataGridAutoGeneratingColumnEventArgs e)
+        {
+            TablesItemsGrid_AutoGeneratingColumn(sender, e);
+            if (e.Cancel)
+                return;
+
+            switch (e.PropertyName)
+            {
+                case nameof(BillItemDisplay.UnitPrice):
+                    e.Column.Width = 88;
+                    break;
+                case nameof(BillItemDisplay.Quantity):
+                    e.Column.Width = 56;
+                    break;
+                case nameof(BillItemDisplay.LineTotal):
+                    e.Column.Width = 96;
+                    break;
+            }
         }
 
         // Tables: the bill's items read like the POS cart - Item (whole name), Price, Qty, Total.
@@ -176,6 +248,13 @@ namespace POSGardenia
                 return;
 
             bool dailySheet = sender is DataGrid grid && grid.Name == nameof(DailyStockDataGrid);
+
+            // Stock Items: the unit and the number of linked products are not shown (the unit is on "Add stock" below)
+            if (!dailySheet && e.PropertyName is nameof(StockItemDisplay.Unit) or nameof(StockItemDisplay.LinkedProducts))
+            {
+                e.Cancel = true;
+                return;
+            }
 
             // The second Counted column of Stock Items is where the count is usually typed: bottles first, then the rest.
             if (!dailySheet && e.PropertyName == nameof(StockItemDisplay.CountedInPacks))
