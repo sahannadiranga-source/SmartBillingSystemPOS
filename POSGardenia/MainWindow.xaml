@@ -1666,6 +1666,9 @@
                                         <TextBlock Text="Day ends at (HH:mm):" VerticalAlignment="Center" Margin="10,0,8,0"
                                                    Foreground="{StaticResource MutedBrush}"/>
                                         <TextBox x:Name="BusinessDayEndsTextBox" Tag="time" Width="110" Text="05:00"/>
+                                        <TextBlock Text="Shop opens at (HH:mm):" VerticalAlignment="Center" Margin="10,0,8,0"
+                                                   Foreground="{StaticResource MutedBrush}"/>
+                                        <TextBox x:Name="ShopOpensTextBox" Tag="time" Width="110" Text="10:00"/>
                                         <Button Content="Save"
                                                 Style="{StaticResource PrimaryButtonStyle}"
                                                 Click="SaveBusinessDay_Click"/>

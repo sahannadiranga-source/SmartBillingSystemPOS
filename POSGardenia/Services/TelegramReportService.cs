@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 namespace POSGardenia.Services
 {
     // The owner's Telegram reports.
-    //   Text message: "sales so far" every few hours, and the Send Sales Now button.
+    //   Text message: "sales so far" every few hours from the shop's opening time, and the Send Sales Now button.
     //   PDF (with net sale, expenses and kitchen items under it): log out, closing the POS, and the daily report.
     // What was sent is remembered in a file, so nothing is sent twice, and whatever could not be sent
     // (no internet, computer off) is sent later.
@@ -42,7 +42,7 @@ namespace POSGardenia.Services
         {
             public long ChatId { get; set; }
             public DateTime ConnectedDay { get; set; }          // no daily reports from before this day
-            public DateTime LastUpdateAt { get; set; }          // last automatic "sales so far", text or PDF
+            public DateTime LastTimedSlot { get; set; }         // the last timed "sales so far" time that was dealt with
             public string? LastLeaveFigures { get; set; }       // last PDF sent on log out / close
             public Dictionary<string, DaySent> Days { get; set; } = new();
         }
@@ -71,8 +71,9 @@ namespace POSGardenia.Services
                 if (!state.Days.TryGetValue(key, out var entry))
                     state.Days[key] = entry = new DaySent();
 
-                // yesterday is sent again if its figures were changed after the report (a void, a late expense)
-                bool changedAfterReport = entry.Message != null && day == today.AddDays(-1) && entry.Message != totals.Figures;
+                // a day is sent again if its figures are not the ones already sent: a void or a late expense after the
+                // report, or sales made after an earlier report of that day (a test, a day end that was changed)
+                bool changedAfterReport = entry.Message != null && entry.Message != totals.Figures;
 
                 if (entry.Message == null || changedAfterReport)
                 {
@@ -86,67 +87,86 @@ namespace POSGardenia.Services
 
             // ---- sales so far
             int hours = settings.TelegramUpdateHours;
-            bool updateDue = hours > 0 &&
-                             (state.LastUpdateAt > now || now - state.LastUpdateAt >= TimeSpan.FromHours(hours));
+            if (hours > 0 && LatestSlot(now, hours, ShopOpens(settings)) is DateTime slot && slot > state.LastTimedSlot)
+            {
+                // a time with no sales yet passes without a message: the next one comes at the next time
+                var totals = ReadTotals(today);
+                if (totals.HasActivity)
+                {
+                    await SendTextAsync(token, settings.TelegramChatId,
+                        Title(today, now.ToString("HH:mm", CultureInfo.InvariantCulture)), totals.Text);
+                    sent = true;
+                }
 
-            if (updateDue && await SendSoFarAsync(settings, token, state, now, asPdf: false))
-                sent = true;
+                state.LastTimedSlot = slot;
+                SaveState(state);
+            }
 
             return sent;
         }
 
-        // Log out / closing the POS: the sales so far as a PDF, without waiting for the next few-hourly message.
-        public Task<bool> SendOnLeaveAsync(AppSettings settings, string token) =>
-            SendSoFarAsync(settings, token, LoadState(settings.TelegramChatId), DateTime.Now, asPdf: true);
-
-        // An automatic "sales so far"; the next few hours are counted from it. Nothing on the day yet = nothing
-        // sent. The text message goes every time it is due, even with no new sales; the PDF is not repeated
-        // for the same figures (log out and then close sends one).
-        private async Task<bool> SendSoFarAsync(AppSettings settings, string token, State state, DateTime now, bool asPdf)
+        // The times of the "sales so far" text: every few hours from the time the shop opens, so 10:00 and
+        // "every 3 hours" = 13:00, 16:00, 19:00 ... until the business day ends. They do not depend on when the
+        // last report went (log out, Send Sales Now), and the first sale of the day sends nothing by itself.
+        private static DateTime OpenAt(DateTime day, TimeSpan opens)
         {
+            DateTime start = BusinessDay.EndOf(day.AddDays(-1));
+            DateTime open = day.Date + opens;
+            return open < start ? open.AddDays(1) : open;       // an opening time before the day starts is the next date
+        }
+
+        // The latest time (up to now) in today's business day at which a text is due; null before the first one.
+        private static DateTime? LatestSlot(DateTime now, int hours, TimeSpan opens)
+        {
+            DateTime open = OpenAt(BusinessDay.Of(now), opens);
+            if (now < open.AddHours(hours))
+                return null;
+
+            int count = (int)Math.Floor((now - open).TotalHours / hours);
+            return open.AddHours(count * hours);
+        }
+
+        private static TimeSpan ShopOpens(AppSettings settings) =>
+            BusinessDay.TryParse(settings.ShopOpens, out var opens) ? opens : TimeSpan.FromHours(10);
+
+        // When the next "sales so far" text goes, for the settings page.
+        public DateTime NextSalesSoFarAt(AppSettings settings)
+        {
+            DateTime now = DateTime.Now;
+            DateTime day = BusinessDay.Of(now);
+            TimeSpan opens = ShopOpens(settings);
+            int hours = Math.Max(1, settings.TelegramUpdateHours);
+
+            DateTime next = OpenAt(day, opens).AddHours(hours);
+            while (next <= now)
+                next = next.AddHours(hours);
+
+            // past the end of the day: the first time of the next day
+            return next >= BusinessDay.EndOf(day) ? OpenAt(day.AddDays(1), opens).AddHours(hours) : next;
+        }
+
+        // Log out / closing the POS: the sales so far as a PDF, without waiting for the next text. The same
+        // figures are not sent twice (log out and then close sends one).
+        public async Task<bool> SendOnLeaveAsync(AppSettings settings, string token)
+        {
+            var state = LoadState(settings.TelegramChatId);
+            DateTime now = DateTime.Now;
             DateTime today = BusinessDay.Of(now);
             string key = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
             var totals = ReadTotals(today);
             string dayFigures = key + "\n" + totals.Figures;
 
-            if (!totals.HasActivity || (asPdf && dayFigures == state.LastLeaveFigures))
+            if (!totals.HasActivity || dayFigures == state.LastLeaveFigures)
                 return false;
 
-            if (asPdf)
-            {
-                // the file name carries the time, so the day's reports can be told apart on the phone
-                await SendPdfAsync(token, settings.TelegramChatId, today, totals,
-                    $"Sales_{key}_{now.ToString("HHmm", CultureInfo.InvariantCulture)}.pdf");
-                state.LastLeaveFigures = dayFigures;
-            }
-            else
-            {
-                await SendTextAsync(token, settings.TelegramChatId,
-                    Title(today, now.ToString("HH:mm", CultureInfo.InvariantCulture)), totals.Text);
-            }
+            // the file name carries the time, so the day's reports can be told apart on the phone
+            await SendPdfAsync(token, settings.TelegramChatId, today, totals,
+                $"Sales_{key}_{now.ToString("HHmm", CultureInfo.InvariantCulture)}.pdf");
 
-            state.LastUpdateAt = now;
+            state.LastLeaveFigures = dayFigures;
             SaveState(state);
             return true;
-        }
-
-        // When the next "sales so far" message goes, for the settings page.
-        // null = it is due, but there is nothing on the day yet: it goes after the first sale.
-        public DateTime? NextSalesSoFarAt(AppSettings settings)
-        {
-            var state = LoadState(settings.TelegramChatId);
-            DateTime now = DateTime.Now;
-
-            if (state.LastUpdateAt <= now)
-            {
-                DateTime due = state.LastUpdateAt.AddHours(settings.TelegramUpdateHours);
-                if (due > now)
-                    return due;
-            }
-
-            // due already: the timer sends it within a minute
-            return ReadTotals(BusinessDay.Of(now)).HasActivity ? now.AddMinutes(1) : null;
         }
 
         // The "Send Sales Now" button.
