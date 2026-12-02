@@ -10,230 +10,17 @@
         Width="1280"
         WindowState="Maximized"
         WindowStartupLocation="CenterScreen"
-        Background="#FFF5F7FA">
+        Background="#FFDDEFE2"
+        Foreground="#FF0F172A">
 
     <Window.Resources>
-        <controls:PosColorBrushConverter x:Key="PosColorBrush"/>
-        <SolidColorBrush x:Key="PrimaryBrush" Color="#FF1F6FEB"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#FF0EA5A4"/>
-        <SolidColorBrush x:Key="DangerBrush" Color="#FFDC2626"/>
-        <SolidColorBrush x:Key="SoftBrush" Color="#FFFFFFFF"/>
-        <SolidColorBrush x:Key="MutedBrush" Color="#FF64748B"/>
-        <SolidColorBrush x:Key="BorderBrushSoft" Color="#FFE2E8F0"/>
-
-        <Style TargetType="Border" x:Key="CardStyle">
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="CornerRadius" Value="14"/>
-            <Setter Property="Padding" Value="12"/>
-            <Setter Property="Margin" Value="0,0,10,10"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-        </Style>
-
-        <!-- TOUCH: every button is rounded and shrinks/dims while pressed, so a tap always gives feedback. -->
-        <ControlTemplate x:Key="TouchButtonTemplate" TargetType="ButtonBase">
-            <Border x:Name="Bd"
-                    Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    Padding="{TemplateBinding Padding}"
-                    CornerRadius="10"
-                    RenderTransformOrigin="0.5,0.5">
-                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                  RecognizesAccessKey="True"/>
-            </Border>
-            <ControlTemplate.Triggers>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter TargetName="Bd" Property="Opacity" Value="0.72"/>
-                    <Setter TargetName="Bd" Property="RenderTransform">
-                        <Setter.Value>
-                            <ScaleTransform ScaleX="0.97" ScaleY="0.97"/>
-                        </Setter.Value>
-                    </Setter>
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
-                </Trigger>
-            </ControlTemplate.Triggers>
-        </ControlTemplate>
-
-        <Style TargetType="Button" x:Key="PrimaryButtonStyle">
-            <Setter Property="Template" Value="{StaticResource TouchButtonTemplate}"/>
-            <Setter Property="Background" Value="{StaticResource PrimaryBrush}"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Height" Value="48"/>
-            <Setter Property="Padding" Value="18,6"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,0,10,0"/>
-            <Setter Property="MinWidth" Value="110"/>
-        </Style>
-
-        <!-- cart line: minus / plus (hidden on items already saved on a bill) and remove -->
-        <Style TargetType="Button" x:Key="CartStepButtonStyle">
-            <Setter Property="Template" Value="{StaticResource TouchButtonTemplate}"/>
-            <Setter Property="Width" Value="46"/>
-            <Setter Property="Height" Value="38"/>
-            <Setter Property="FontSize" Value="22"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="Foreground" Value="#FF0F172A"/>
-            <Setter Property="BorderBrush" Value="#FFCBD5E1"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsExistingItem}" Value="True">
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style TargetType="Button" x:Key="CartRemoveButtonStyle">
-            <Setter Property="Template" Value="{StaticResource TouchButtonTemplate}"/>
-            <Setter Property="Width" Value="46"/>
-            <Setter Property="Height" Value="38"/>
-            <Setter Property="FontSize" Value="17"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Background" Value="#FFFEE2E2"/>
-            <Setter Property="Foreground" Value="#FFB91C1C"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-        </Style>
-
-        <Style TargetType="Button" x:Key="SecondaryButtonStyle">
-            <Setter Property="Template" Value="{StaticResource TouchButtonTemplate}"/>
-            <Setter Property="Background" Value="#FFE2E8F0"/>
-            <Setter Property="Foreground" Value="#FF0F172A"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Height" Value="48"/>
-            <Setter Property="Padding" Value="18,6"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,0,10,0"/>
-            <Setter Property="MinWidth" Value="110"/>
-        </Style>
-
-        <!-- TOUCH: bigger fields (finger-sized) and larger text. -->
-        <Style TargetType="TextBox">
-            <!-- The program has its own on-screen keyboard; this keeps the Windows touch keyboard from opening on top of it. -->
-            <Setter Property="InputMethod.IsInputMethodEnabled" Value="False"/>
-            <Setter Property="Height" Value="44"/>
-            <Setter Property="Padding" Value="10,4"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="0,0,10,0"/>
-            <Setter Property="MinWidth" Value="100"/>
-        </Style>
-
-        <Style TargetType="PasswordBox">
-            <Setter Property="Height" Value="44"/>
-            <Setter Property="Padding" Value="10,4"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="0,0,10,0"/>
-            <Setter Property="MinWidth" Value="100"/>
-        </Style>
-
-        <Style TargetType="ComboBox">
-            <Setter Property="Height" Value="44"/>
-            <Setter Property="Padding" Value="10,4"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="0,0,10,0"/>
-            <Setter Property="MinWidth" Value="100"/>
-        </Style>
-
-        <Style TargetType="ComboBoxItem">
-            <Setter Property="MinHeight" Value="44"/>
-            <Setter Property="Padding" Value="12,6"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-        </Style>
-
-        <!-- The date-picker calendar is enlarged so a finger can hit a day. -->
-        <Style x:Key="TouchCalendarStyle" TargetType="Calendar">
-            <Setter Property="LayoutTransform">
-                <Setter.Value>
-                    <ScaleTransform ScaleX="1.5" ScaleY="1.5"/>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style TargetType="DatePicker">
-            <Setter Property="Height" Value="44"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="CalendarStyle" Value="{StaticResource TouchCalendarStyle}"/>
-        </Style>
-
-        <Style TargetType="CheckBox">
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="LayoutTransform">
-                <Setter.Value>
-                    <ScaleTransform ScaleX="1.35" ScaleY="1.35"/>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style TargetType="TabItem">
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="18,8"/>
-            <Setter Property="MinHeight" Value="44"/>
-        </Style>
-
-        <!-- TOUCH: dragging a finger scrolls lists and pages. -->
-        <Style TargetType="ScrollViewer">
-            <Setter Property="PanningMode" Value="Both"/>
-        </Style>
-
-        <Style TargetType="DataGridColumnHeader">
-            <Setter Property="Padding" Value="10,6"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-        </Style>
-
-        <Style TargetType="DataGridCell">
-            <Setter Property="Padding" Value="8,2"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="DataGridCell">
-                        <Border Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter VerticalAlignment="Center"
-                                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"/>
-                    <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style TargetType="DataGrid">
-            <Setter Property="AutoGenerateColumns" Value="True"/>
-            <Setter Property="HeadersVisibility" Value="Column"/>
-            <Setter Property="CanUserAddRows" Value="False"/>
-            <Setter Property="IsReadOnly" Value="True"/>
-            <Setter Property="Margin" Value="0,0,0,10"/>
-            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-            <Setter Property="RowHeaderWidth" Value="0"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="MinRowHeight" Value="44"/>
-            <Setter Property="ColumnHeaderHeight" Value="40"/>
-            <Setter Property="ScrollViewer.PanningMode" Value="Both"/>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- colours, buttons, fields, dropdowns, tabs and tables: see Themes/Modern.xaml -->
+                <ResourceDictionary Source="Themes/Modern.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <controls:PosColorBrushConverter x:Key="PosColorBrush"/>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Grid Margin="8">
@@ -246,7 +33,7 @@
         <!-- Shown only when backups need attention (no external drive, drive unplugged, or a failed backup). Tap to open Settings. -->
         <Border x:Name="BackupWarningBanner" Grid.Row="0" Visibility="Collapsed"
                 Background="#FFFEF3C7" BorderBrush="#FFF59E0B" BorderThickness="1"
-                CornerRadius="8" Padding="12,5" Margin="0,0,0,6" Cursor="Hand">
+                CornerRadius="12" Padding="14,6" Margin="0,0,0,8" Cursor="Hand">
             <TextBlock x:Name="BackupWarningTextBlock" FontSize="13" FontWeight="SemiBold"
                        Foreground="#FF92400E" TextWrapping="Wrap"/>
         </Border>
@@ -418,7 +205,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="Table:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" MinWidth="70"/>
-                                <ComboBox x:Name="PosTableComboBox" Grid.Column="1"
+                                <ComboBox x:Name="PosTableComboBox" Grid.Column="1" IsEnabled="False"
                                           MinWidth="90"
                                           DisplayMemberPath="TableName"/>
                                 <Button x:Name="OpenTableBillButton" Grid.Column="2" Content="Open Table Bill"
@@ -667,7 +454,7 @@
 			<!-- INVENTORY TAB (no Text/TextChanged/SelectionChanged handlers in XAML; wired in code after InitializeComponent) -->
             <TabItem x:Name="InventoryTabItem" Header="Inventory">
                 <Grid Margin="12">
-                    <TabControl x:Name="InventorySubTabControl">
+                    <TabControl x:Name="InventorySubTabControl" Style="{StaticResource SubTabControlStyle}">
 
                         <!-- Daily Stock -->
                         <TabItem x:Name="DailyStockSubTab" Header="Daily Stock">
@@ -704,7 +491,7 @@
                                     <Border Style="{StaticResource CardStyle}">
                                         <StackPanel>
                                             <TextBlock Text="Stock Items" FontSize="24" FontWeight="Bold" Margin="0,0,0,4"/>
-                                            <DataGrid x:Name="StockItemsDataGrid" MinHeight="200" MaxHeight="420"
+                                            <DataGrid x:Name="StockItemsDataGrid" ScrollViewer.PanningMode="None" VerticalScrollBarVisibility="Disabled"
                                                       IsReadOnly="False" CanUserDeleteRows="False"/>
                                         </StackPanel>
                                     </Border>
@@ -751,8 +538,6 @@
 
 			<!-- History TAB -->
 			<TabItem x:Name="HistoryTab" Header="History">
-				<ScrollViewer VerticalScrollBarVisibility="Auto"
-              HorizontalScrollBarVisibility="Disabled">
 				<Grid Margin="12">
 					<Grid.RowDefinitions>
 						<RowDefinition Height="Auto"/>
@@ -771,10 +556,6 @@
 <DatePicker x:Name="BillHistoryDatePicker"
 										Width="150"
 										Margin="0,0,10,0"/>
-
-							<Button Content="Search Date"
-									Style="{StaticResource SecondaryButtonStyle}"
-									Click="SearchBillHistoryByDate_Click"/>
 
 							<TextBlock Text="Bill number:" VerticalAlignment="Center" Margin="20,0,8,0" Foreground="{StaticResource MutedBrush}"/>
 <TextBox x:Name="BillHistorySearchTextBox"
@@ -804,7 +585,7 @@
 						<Grid.ColumnDefinitions>
 							<ColumnDefinition Width="2.3*"/>
 							<ColumnDefinition Width="12"/>
-							<ColumnDefinition Width="1*" MinWidth="330"/>
+							<ColumnDefinition Width="1*" MinWidth="400"/>
 						</Grid.ColumnDefinitions>
 
 						<Border Grid.Column="0" Style="{StaticResource CardStyle}">
@@ -833,7 +614,7 @@
 						</Border>
 					</Grid>
 				</Grid>
-				</ScrollViewer>
+				
 			</TabItem>
 
             <!-- REPORTS TAB -->
@@ -869,8 +650,8 @@
 							</Border>
 
 							<Border Style="{StaticResource CardStyle}"
-									Background="#FFEAF7EF"
-									BorderBrush="#FF16A34A"
+									Background="#FFFFFFFF"
+									BorderBrush="#FF38BDF8"
 									BorderThickness="2">
 								<StackPanel>
 									<TextBlock Text="Net Sales"
@@ -949,7 +730,7 @@
 									<Grid>
 										<Grid.RowDefinitions>
 											<RowDefinition Height="Auto"/>
-											<RowDefinition Height="220"/>
+											<RowDefinition Height="Auto"/>
 										</Grid.RowDefinitions>
 
 										<TextBlock Text="Payment Breakdown"
@@ -957,9 +738,9 @@
 												   FontWeight="SemiBold"
 												   Margin="0,0,0,10"/>
 
-										<DataGrid x:Name="PaymentBreakdownDataGrid"
+										<DataGrid x:Name="PaymentBreakdownDataGrid" IsHitTestVisible="False" Focusable="False" RowStyle="{StaticResource PlainRowStyle}" IsSynchronizedWithCurrentItem="False" SelectionMode="Single" SelectionUnit="FullRow"
 												  Grid.Row="1"
-												  AutoGenerateColumns="True"/>
+												  AutoGenerateColumns="True" ScrollViewer.PanningMode="None" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"/>
 									</Grid>
 								</Border>
 
@@ -967,15 +748,14 @@
 									<Grid>
 										<Grid.RowDefinitions>
 											<RowDefinition Height="Auto"/>
-											<RowDefinition Height="320"/>
+											<RowDefinition Height="Auto"/>
 										</Grid.RowDefinitions>
 
 										<StackPanel Margin="0,0,0,10">
 											<TextBlock Text="Item Sales" FontSize="20" FontWeight="SemiBold"/>
 										</StackPanel>
 
-										<DataGrid x:Name="ItemSalesReportDataGrid"
-												  Grid.Row="1">
+										<DataGrid x:Name="ItemSalesReportDataGrid" IsHitTestVisible="False" Focusable="False" RowStyle="{StaticResource PlainRowStyle}" IsSynchronizedWithCurrentItem="False" SelectionMode="Single" SelectionUnit="FullRow" Grid.Row="1" ScrollViewer.PanningMode="None" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
 											<!-- a heading with its subtotal for each category -->
 											<DataGrid.GroupStyle>
 												<GroupStyle>
@@ -1001,7 +781,7 @@
 										<RowDefinition Height="Auto"/>
 										<RowDefinition Height="Auto"/>
 										<RowDefinition Height="Auto"/>
-										<RowDefinition Height="320"/>
+										<RowDefinition Height="Auto"/>
 									</Grid.RowDefinitions>
 
 									<TextBlock Text="Expenses"
@@ -1052,7 +832,7 @@
 									<DataGrid x:Name="ExpensesDataGrid"
 											  Grid.Row="3"
 											  SelectionMode="Single"
-											  AutoGenerateColumns="True"/>
+											  AutoGenerateColumns="True" ScrollViewer.PanningMode="None" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"/>
 								</Grid>
 							</Border>
 						</Grid>
@@ -1062,10 +842,8 @@
 
             <!-- MANAGEMENT TAB -->
             <TabItem x:Name="ManagementTab" Header="Management">
-				<ScrollViewer VerticalScrollBarVisibility="Auto"
-              HorizontalScrollBarVisibility="Disabled">
-                <Grid Margin="12">
-                    <TabControl x:Name="ManagementSubTabControl">
+				<Grid Margin="12">
+                    <TabControl x:Name="ManagementSubTabControl" Style="{StaticResource SubTabControlStyle}">
                         <TabItem x:Name="CategoriesSubTab" Header="Categories">
                             <Border Style="{StaticResource CardStyle}" Margin="0">
                                 <Grid>
@@ -1130,6 +908,7 @@
                         </TabItem>
 
                         <TabItem x:Name="ProductsSubTab" Header="Products">
+<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <Border Style="{StaticResource CardStyle}" Margin="0">
                                 <Grid>
                                     <Grid.RowDefinitions>
@@ -1242,7 +1021,8 @@
                                     </Grid>
                                 </Grid>
                             </Border>
-                        </TabItem>
+                        </ScrollViewer>
+</TabItem>
 
                         <TabItem x:Name="TableMasterSubTab" Header="Table Master">
                             <Border Style="{StaticResource CardStyle}" Margin="0">
@@ -1284,6 +1064,7 @@
 
                         <!-- Users: administrators only. Creates accounts and ticks what each person can open. -->
                         <TabItem x:Name="UsersSubTab" Header="Users">
+<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel>
                                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                                     <StackPanel>
@@ -1366,7 +1147,8 @@
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
-                        </TabItem>
+                        </ScrollViewer>
+</TabItem>
                     </TabControl>
 
                     <!-- Product filter: at the right end of the sub-tab bar, only while Products is open. -->
@@ -1423,7 +1205,7 @@
                     </StackPanel>
 
                 </Grid>
-				</ScrollViewer>
+				
             </TabItem>
 
             <!-- Settings TAB -->
@@ -1733,7 +1515,13 @@
 
         <!-- On-screen keyboard / keypad (touch). Shown when a text field is tapped; see MainWindow.Touch.cs. -->
         <!-- Who is using the till. Covers the pages (not the on-screen keyboard) until someone signs in. -->
-        <Grid x:Name="LoginOverlay" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100" Background="#FFF5F7FA">
+        <Grid x:Name="LoginOverlay" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="100">
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#FF0C3F23" Offset="0"/>
+                    <GradientStop Color="#FF166534" Offset="1"/>
+                </LinearGradientBrush>
+            </Grid.Background>
             <Border HorizontalAlignment="Center" VerticalAlignment="Center" Width="480"
                     Background="White" CornerRadius="18" Padding="32,28"
                     BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1">
@@ -1781,8 +1569,8 @@
         <!-- Signed in as ... [Log out]: a slim bar the height of the tab strip, at its right end. It shrinks on a
              narrower window (see UpdateUserBadgeLayout) so it never covers the tabs. -->
         <Border x:Name="UserChip" Grid.Row="1" Panel.ZIndex="50" Visibility="Collapsed"
-                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,4,0" Height="42"
-                Background="#FFF8FAFC" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1"
+                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,14,0" Height="42"
+                Background="#FFF6FAF7" BorderBrush="#33FFFFFF" BorderThickness="1"
                 CornerRadius="21" Padding="4,0,4,0">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <!-- coloured circle with the person's initials -->

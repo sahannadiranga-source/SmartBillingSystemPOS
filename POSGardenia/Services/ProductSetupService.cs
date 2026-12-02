@@ -22,7 +22,7 @@ namespace POSGardenia.Services
         public void CreateTrackedProduct(
             string name, int categoryId, decimal price,
             string mainItemName, string unit, decimal unitsPerSale,
-            bool setPackSize = false, decimal? packSize = null)
+            bool setPackSize = false, decimal? packSize = null, bool allowUnitChange = false)
         {
             if (string.IsNullOrWhiteSpace(name))
                 throw new Exception("Enter product name.");
@@ -37,7 +37,7 @@ namespace POSGardenia.Services
             connection.Open();
             using var transaction = connection.BeginTransaction();
 
-            int stockItemId = ResolveMainItem(connection, transaction, mainItemName, unit, categoryId);
+            int stockItemId = ResolveMainItem(connection, transaction, mainItemName, unit, categoryId, allowUnitChange);
             ApplyPackSize(connection, transaction, stockItemId, unit, setPackSize, packSize);
 
             _productRepository.Add(connection, transaction, new Product
@@ -57,7 +57,7 @@ namespace POSGardenia.Services
         // "not tracked": the link is removed and sales no longer touch stock.
         public void UpdateProduct(
             Product product, string? mainItemName, string unit, decimal unitsPerSale,
-            bool setPackSize = false, decimal? packSize = null)
+            bool setPackSize = false, decimal? packSize = null, bool allowUnitChange = false)
         {
             using var connection = DatabaseHelper.GetConnection();
             connection.Open();
@@ -73,7 +73,7 @@ namespace POSGardenia.Services
                 if (unitsPerSale <= 0)
                     throw new Exception("Stock used per sale must be greater than zero.");
 
-                product.StockItemId = ResolveMainItem(connection, transaction, mainItemName, unit, product.CategoryId);
+                product.StockItemId = ResolveMainItem(connection, transaction, mainItemName, unit, product.CategoryId, allowUnitChange);
                 product.UnitsPerSale = unitsPerSale;
                 ApplyPackSize(connection, transaction, product.StockItemId.Value, unit, setPackSize, packSize);
             }
@@ -108,7 +108,7 @@ namespace POSGardenia.Services
         // the same unit, otherwise quantities of different kinds would be mixed.
         private int ResolveMainItem(
             SqliteConnection connection, SqliteTransaction transaction,
-            string mainItemName, string unit, int categoryId)
+            string mainItemName, string unit, int categoryId, bool allowUnitChange = false)
         {
             string name = mainItemName?.Trim() ?? "";
             if (name.Length == 0)
@@ -119,8 +119,24 @@ namespace POSGardenia.Services
             var existing = _stockItemRepository.GetByName(connection, transaction, name);
             if (existing != null)
             {
-                if (!string.Equals(existing.TrackingUnit, unit.Trim(), StringComparison.OrdinalIgnoreCase))
-                    throw new Exception($"Main item '{existing.Name}' is counted in {existing.TrackingUnit}, not {unit.Trim()}.");
+                string newUnit = unit.Trim();
+
+                if (!string.Equals(existing.TrackingUnit, newUnit, StringComparison.OrdinalIgnoreCase))
+                {
+                    // only an administrator may change what an item is counted in
+                    if (!allowUnitChange)
+                        throw new Exception($"Main item '{existing.Name}' is counted in {existing.TrackingUnit}, not {newUnit}.");
+
+                    _stockItemRepository.UpdateTrackingUnit(connection, transaction, existing.Id, newUnit);
+
+                    // the bottle / pack size and the extra ml belong to the old unit: keep them only where they still make sense
+                    bool bottles = PackFormatter.IsCountedInBottles(newUnit);
+                    _stockItemRepository.UpdatePack(
+                        connection, transaction, existing.Id,
+                        bottles ? null : PackFormatter.PackNameFor(newUnit),
+                        bottles ? null : existing.PackSize,
+                        string.Equals(newUnit, "ml", StringComparison.OrdinalIgnoreCase) ? existing.ExtraPerPack : null);
+                }
 
                 return existing.Id;
             }

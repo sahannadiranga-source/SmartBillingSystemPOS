@@ -180,9 +180,9 @@ namespace POSGardenia
 
             UserRoleTextBlock.Text = user.IsAdmin ? "Admin" : "Staff";
             UserRolePill.Background = new System.Windows.Media.SolidColorBrush(
-                user.IsAdmin ? System.Windows.Media.Color.FromRgb(0xFF, 0xED, 0xD5) : System.Windows.Media.Color.FromRgb(0xDB, 0xEA, 0xFE));
+                user.IsAdmin ? System.Windows.Media.Color.FromRgb(0xFF, 0xED, 0xD5) : System.Windows.Media.Color.FromRgb(0xDC, 0xFC, 0xE7));
             UserRoleTextBlock.Foreground = new System.Windows.Media.SolidColorBrush(
-                user.IsAdmin ? System.Windows.Media.Color.FromRgb(0xC2, 0x41, 0x0C) : System.Windows.Media.Color.FromRgb(0x1D, 0x4E, 0xD8));
+                user.IsAdmin ? System.Windows.Media.Color.FromRgb(0xC2, 0x41, 0x0C) : System.Windows.Media.Color.FromRgb(0x16, 0x65, 0x34));
 
             UserChip.ToolTip = $"{user.FullName} ({user.Username})\n{user.AccessSummary}";
             UserChip.Visibility = Visibility.Visible;
@@ -216,6 +216,9 @@ namespace POSGardenia
             var trackStock = user.Can(AppPermissions.ProductsTrackStock) ? Visibility.Visible : Visibility.Collapsed;
             TrackStockHintTextBlock.Visibility = trackStock;
             TrackStockPanel.Visibility = trackStock;
+
+            // only an administrator can change what an existing main item is counted in
+            UpdateMainItemUnit();
 
             // a half-filled form must not pass from one person to the next
             if (!keepTab)
