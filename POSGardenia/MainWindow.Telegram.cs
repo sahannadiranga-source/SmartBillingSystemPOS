@@ -145,10 +145,8 @@ namespace POSGardenia
                 {
                     if (_appSettings.TelegramUpdateHours > 0)
                     {
-                        DateTime? next = _telegramReportService.NextSalesSoFarAt(_appSettings);
-                        text = next == null
-                            ? "Next sales report: after the first sale of the day."
-                            : $"Next sales report: {next:yyyy-MM-dd HH:mm}";
+                        DateTime next = _telegramReportService.NextSalesSoFarAt(_appSettings);
+                        text = $"Next sales report: {next:yyyy-MM-dd HH:mm}";
                     }
                     else
                     {

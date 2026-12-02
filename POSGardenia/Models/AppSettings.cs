@@ -15,6 +15,9 @@
         // The daily report is made then, and saved in the folder above.
         public string BusinessDayEnds { get; set; } = "05:00";
 
+        // The time the shop opens. The Telegram "sales so far" texts are counted from it (see TelegramReportService).
+        public string ShopOpens { get; set; } = "10:00";
+
         // Touch screens: show the on-screen keyboard / keypad when a text field is tapped.
         public bool UseOnScreenKeyboard { get; set; } = true;
 

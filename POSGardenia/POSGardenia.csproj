@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
 
     <!-- the version of this release: change it here, then run release.ps1 -->
-    <Version>1.0.4</Version>
+    <Version>1.0.5</Version>
     <Product>POSGardenia</Product>
     <Company>Gardenia Pub</Company>
 

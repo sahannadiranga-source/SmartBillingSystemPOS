@@ -199,13 +199,6 @@ namespace POSGardenia
                 ? _activeProducts
                 : _activeProducts.Where(p => p.CategoryId == _selectedCategoryId.Value).ToList();
 
-            // Products of the same main item sit together, biggest serving first.
-            products = products
-                .OrderBy(p => p.MainItemName ?? p.Name, StringComparer.OrdinalIgnoreCase)
-                .ThenByDescending(p => p.UnitsPerSale ?? 0)
-                .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
             if (_selectedCategoryId == null)
             {
                 // "All": one block per category, in the same order as the list on the left
@@ -217,22 +210,58 @@ namespace POSGardenia
                         continue;
 
                     AddProductHeading(category.Name);
-                    inCategory.ForEach(AddProductTile);
+                    AddGroupedProductTiles(inCategory);
                 }
 
                 var others = products.Where(p => categories.All(c => c.Id != p.CategoryId)).ToList();
                 if (others.Count > 0)
                 {
                     AddProductHeading("Other");
-                    others.ForEach(AddProductTile);
+                    AddGroupedProductTiles(others);
                 }
             }
             else
             {
-                products.ForEach(AddProductTile);
+                AddGroupedProductTiles(products);
             }
 
             FitProductTiles();
+        }
+
+        // The tiles of a category, grouped by the first word of the product name (no heading): "DCSL Old Arrack 50 ml",
+        // "DCSL Old Arrack 25 ml" and "DCSL White Label" sit together on their own row(s), so a long category is easy to
+        // scan. A product that is alone in its group gets its own row too.
+        // Inside a group: products of the same main item together, biggest serving first.
+        private void AddGroupedProductTiles(List<Product> products)
+        {
+            var groups = products
+                .GroupBy(p => ProductGroupKey(p.Name), StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            bool first = true;
+
+            foreach (var group in groups)
+            {
+                var tiles = group
+                    .OrderBy(p => p.MainItemName ?? p.Name, StringComparer.OrdinalIgnoreCase)
+                    .ThenByDescending(p => p.UnitsPerSale ?? 0)
+                    .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                // every group starts on a new row, a product that is alone in its group too
+                if (!first)
+                    ProductButtonsPanel.Children.Add(new Border { Height = 18, Tag = "row-break" });
+
+                tiles.ForEach(AddProductTile);
+                first = false;
+            }
+        }
+
+        private static string ProductGroupKey(string? name)
+        {
+            var words = (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            return words.Length == 0 ? "" : words[0];
         }
 
         // A category name on its own line (it is made as wide as the column by FitProductTiles).
@@ -312,6 +341,8 @@ namespace POSGardenia
                     tile.Width = width;
                 else if (child is TextBlock heading)
                     heading.Width = available - 4;   // fills its line, so the tiles start below it
+                else if (child is Border rowBreak)
+                    rowBreak.Width = available - 4;  // the same, between two groups
             }
         }
 
@@ -2452,6 +2483,9 @@ namespace POSGardenia
                 KeyboardEnabledCheckBox.IsChecked = _appSettings.UseOnScreenKeyboard;
                 BusinessDay.Configure(_appSettings.BusinessDayEnds);
                 BusinessDayEndsTextBox.Text = BusinessDay.Ends.ToString(@"hh\:mm");
+                ShopOpensTextBox.Text = BusinessDay.TryParse(_appSettings.ShopOpens, out var opens)
+                    ? opens.ToString(@"hh\:mm")
+                    : "10:00";
                 CustomerDisplayCheckBox.IsChecked = _appSettings.CustomerDisplayEnabled;
                 AskReceiptCheckBox.IsChecked = _appSettings.AskBeforePrintingReceipt;
                 AskKotCheckBox.IsChecked = _appSettings.AskBeforeSendingKot;
@@ -2542,11 +2576,20 @@ namespace POSGardenia
                     return;
                 }
 
+                if (!BusinessDay.TryParse(ShopOpensTextBox.Text, out TimeSpan opens))
+                {
+                    AppMessage.Show("Enter the time the shop opens, for example 10:00.");
+                    return;
+                }
+
                 _appSettings.BusinessDayEnds = ends.ToString(@"hh\:mm");
+                _appSettings.ShopOpens = opens.ToString(@"hh\:mm");
                 _appSettings.DailyReportFolderPath = DailyReportFolderTextBox.Text?.Trim() ?? "";
                 _settingsService.Save(_appSettings);
                 BusinessDay.Configure(_appSettings.BusinessDayEnds);
                 BusinessDayEndsTextBox.Text = _appSettings.BusinessDayEnds;
+                ShopOpensTextBox.Text = _appSettings.ShopOpens;
+                ShowTelegramNext();
 
                 // the date boxes start from the business day that is running now
                 ReportDatePicker.SelectedDate = BusinessDay.Today;
