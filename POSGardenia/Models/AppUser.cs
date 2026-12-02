@@ -32,10 +32,12 @@ namespace POSGardenia.Models
         public const string TablesSettle = "tables.settle";
         public const string TablesVoid = "tables.void";
         public const string HistoryReprint = "history.reprint";
+        public const string HistoryDelete = "history.delete";
         public const string ReportsLoad = "reports.load";
         public const string ReportsExpenses = "reports.expenses";
         public const string StockAdd = "inventory.items.addstock";
         public const string StockCount = "inventory.items.count";
+        public const string StockAlert = "inventory.items.lowstockalert";
         public const string CategoriesEdit = "management.categories.edit";
         public const string CategoriesDelete = "management.categories.delete";
         public const string ProductsEdit = "management.products.edit";
@@ -46,6 +48,7 @@ namespace POSGardenia.Models
         public const string SettingsDevices = "settings.devices";
         public const string SettingsBackup = "settings.backup";
         public const string SettingsReports = "settings.reports";
+        public const string SettingsTestData = "settings.testdata";
 
         // The tick boxes of the Users tab, in this order, grouped by page. (The Users tab itself is for administrators only.)
         public static readonly IReadOnlyList<AppPermission> All = new List<AppPermission>
@@ -61,6 +64,7 @@ namespace POSGardenia.Models
 
             new(History, "History", "History"),
             new(HistoryReprint, "Reprint receipts", "History", History),
+            new(HistoryDelete, "Delete bills permanently", "History", History),
 
             new(Reports, "Reports", "Reports"),
             new(ReportsLoad, "Load report of another date", "Reports", Reports),
@@ -70,6 +74,7 @@ namespace POSGardenia.Models
             new(InventoryItems, "Stock Items", "Inventory"),
             new(StockAdd, "Add stock", "Inventory", InventoryItems),
             new(StockCount, "Enter morning manual count", "Inventory", InventoryItems),
+            new(StockAlert, "Set low stock alert", "Inventory", InventoryItems),
 
             new(Categories, "Categories", "Management"),
             new(CategoriesEdit, "Add, change, deactivate", "Management", Categories),
@@ -85,7 +90,8 @@ namespace POSGardenia.Models
             new(Settings, "Settings", "Settings"),
             new(SettingsDevices, "Printer and keyboard settings", "Settings", Settings),
             new(SettingsBackup, "Backup settings and Backup Now", "Settings", Settings),
-            new(SettingsReports, "Business day, daily report and Telegram", "Settings", Settings)
+            new(SettingsReports, "Business day, daily report and Telegram", "Settings", Settings),
+            new(SettingsTestData, "Clear Test Data", "Settings", Settings)
         };
 
         public static bool IsKnown(string key) => All.Any(p => p.Key == key);

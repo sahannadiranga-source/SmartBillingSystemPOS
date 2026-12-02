@@ -92,6 +92,9 @@ namespace POSGardenia
 
             InitCustomerDisplay();
 
+            // the first look is silent (the orange bar shows); Telegram is told if it is on
+            CheckLowStock(false);
+
             // last: nothing can be used until someone signs in
             InitAccounts();
         }
@@ -1866,6 +1869,7 @@ namespace POSGardenia
                 LoadPosTables();
                 SyncTablesTabAfterBillChange();
                 RefreshBillHistory();
+                CheckLowStock(true);        // a sale or void just changed the stock
             }
             catch (Exception ex)
             {

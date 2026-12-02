@@ -206,11 +206,11 @@ namespace POSGardenia
         // Shows only the tabs this person may open. keepTab = stay where they are if that tab is still allowed.
         private void ApplyAccess(AppUser user, bool keepTab)
         {
-            // clearing the test data is for administrators only
-            TestDataCard.Visibility = user.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
+            // clearing the test data is shown only to those given that access (administrators always)
+            TestDataCard.Visibility = user.Can(AppPermissions.SettingsTestData) ? Visibility.Visible : Visibility.Collapsed;
 
-            // deleting bills for good is for administrators only
-            DeleteBillButton.Visibility = user.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
+            // deleting bills for good is shown only to those given that access (administrators always)
+            DeleteBillButton.Visibility = user.Can(AppPermissions.HistoryDelete) ? Visibility.Visible : Visibility.Collapsed;
 
             // the stock link of a product is shown only to those allowed to set it
             var trackStock = user.Can(AppPermissions.ProductsTrackStock) ? Visibility.Visible : Visibility.Collapsed;
@@ -241,8 +241,23 @@ namespace POSGardenia
             Set(UsersSubTab, AccessMap.Users);
             Set(SettingsTabItem, AccessMap.Settings);
 
-            // the on-screen keyboard switch is a device setting
-            KeyboardEnabledCheckBox.IsEnabled = user.Can(AppPermissions.SettingsDevices);
+            // every button / card marked with a permission (Access.Key) is shown only to those who have it
+            ApplyFeatureAccess(this, user);
+            ApplyStockCountColumns();
+
+            // Settings: each part is shown only to those allowed to change it
+            Visibility Shown(string key) => user.Can(key) ? Visibility.Visible : Visibility.Collapsed;
+            PrinterTitleTextBlock.Visibility = Shown(AppPermissions.SettingsDevices);
+            PrinterPanel.Visibility = Shown(AppPermissions.SettingsDevices);
+            TouchScreenCard.Visibility = Shown(AppPermissions.SettingsDevices);
+            PrintingCard.Visibility = Shown(AppPermissions.SettingsDevices);
+            CustomerDisplayCard.Visibility = Shown(AppPermissions.SettingsDevices);
+            BackupCard.Visibility = Shown(AppPermissions.SettingsBackup);
+            BusinessDayCard.Visibility = Shown(AppPermissions.SettingsReports);
+            TelegramCard.Visibility = Shown(AppPermissions.SettingsReports);
+
+            // the low stock alert card is for those allowed to set it
+            LowStockCard.Visibility = Shown(AppPermissions.StockAlert);
 
             // without "load report of another date" the Reports page stays on today
             bool anyDate = user.Can(AppPermissions.ReportsLoad);
@@ -260,6 +275,33 @@ namespace POSGardenia
 
                 tabs.SelectedItem = tabs.Items.OfType<TabItem>().FirstOrDefault(t => t.Visibility == Visibility.Visible);
             }
+        }
+
+        // Walks the whole window and hides what the person has no permission for.
+        private static void ApplyFeatureAccess(DependencyObject parent, AppUser user)
+        {
+            foreach (object child in LogicalTreeHelper.GetChildren(parent))
+            {
+                if (child is not DependencyObject element)
+                    continue;
+
+                string keys = Controls.Access.GetKey(element);
+                if (keys != "" && element is UIElement ui)
+                    ui.Visibility = keys.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(user.Can)
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+
+                ApplyFeatureAccess(element, user);
+            }
+        }
+
+        // The Morning Manual Count boxes of Stock Items are for those allowed to enter the count.
+        private void ApplyStockCountColumns()
+        {
+            bool canCount = _currentUser?.Can(AppPermissions.StockCount) == true;
+            foreach (var column in StockItemsDataGrid.Columns)
+                if (column is Controls.CountedBoxColumn || column is Controls.CountedBottlesColumn)
+                    column.Visibility = canCount ? Visibility.Visible : Visibility.Collapsed;
         }
 
         // Before an action (or a jump to a page): true when this person may. Otherwise says what was refused.

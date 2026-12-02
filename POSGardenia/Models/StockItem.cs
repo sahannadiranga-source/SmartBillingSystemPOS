@@ -19,6 +19,9 @@ namespace POSGardenia.Models
         // Liquor only: ml each bottle gives beyond its size (e.g. 25). Blank = none. Used by the stock count.
         public decimal? ExtraPerPack { get; set; }
 
+        // Low-stock alert: when the stock left is at or below this (in the tracking unit), the owner is warned. Blank = no alert.
+        public decimal? LowStockLevel { get; set; }
+
         public override string ToString() => Name;
     }
 }

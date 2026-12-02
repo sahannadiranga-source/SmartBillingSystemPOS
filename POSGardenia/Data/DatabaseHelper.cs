@@ -379,6 +379,13 @@ namespace POSGardenia.Data
                     try { alterExtra.ExecuteNonQuery(); } catch { }
                 }
 
+                // The low-stock alert level of a main item, in its own unit (ml / bottle / unit). Blank = no alert.
+                using (var alterLow = connection.CreateCommand())
+                {
+                    alterLow.CommandText = "ALTER TABLE StockItems ADD COLUMN LowStockLevel REAL NULL;";
+                    try { alterLow.ExecuteNonQuery(); } catch { }
+                }
+
                 // The stock counted by hand at the start of a day (it becomes that day's Opening on Daily Stock),
                 // with the saved Difference: the counted opening, minus what the books closed the day before with.
                 using (var createOpeningCounts = connection.CreateCommand())

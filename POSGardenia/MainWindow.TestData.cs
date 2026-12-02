@@ -14,11 +14,8 @@ namespace POSGardenia
         // History > Delete Bill: removes the selected bill(s) for good (test bills), from every screen and report.
         private void DeleteBills_Click(object sender, RoutedEventArgs e)
         {
-            if (_currentUser?.IsAdmin != true)
-            {
-                AppMessage.Show("Only an administrator can delete bills.");
+            if (!RequireAccess(AppPermissions.HistoryDelete, "delete bills"))
                 return;
-            }
 
             var selected = BillHistoryDataGrid.SelectedItems.OfType<BillHistoryDisplay>().ToList();
             if (selected.Count == 0)
@@ -84,12 +81,9 @@ namespace POSGardenia
 
         private void ClearTestData_Click(object sender, RoutedEventArgs e)
         {
-            // an administrator only (the card is hidden from everyone else too)
-            if (_currentUser?.IsAdmin != true)
-            {
-                AppMessage.Show("Only an administrator can clear the data.");
+            // only those given this access (the card is hidden from everyone else too)
+            if (!RequireAccess(AppPermissions.SettingsTestData, "clear the test data"))
                 return;
-            }
 
             var dialog = new ClearDataDialog { Owner = this };
             if (dialog.ShowDialog() != true)

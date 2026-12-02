@@ -333,6 +333,19 @@ namespace POSGardenia.Services
 
         public StockItem? GetStockItem(int id) => _stockItemRepository.GetById(id);
 
+        // Low-stock alert: the items at or below their alert level.
+        public List<LowStockItem> GetLowStock() =>
+            _stockItemRepository.GetLow().ConvertAll(LowStockText.ToLowStockItem);
+
+        // Sets (or, with null, removes) the alert level of a main item, in the item's own unit.
+        public void SetLowStockLevel(int stockItemId, decimal? level)
+        {
+            if (level.HasValue && level.Value < 0)
+                throw new Exception("The alert level cannot be negative.");
+
+            _stockItemRepository.UpdateLowStockLevel(stockItemId, level);
+        }
+
         // Sets what one full bottle / pack of a main item holds (e.g. 750 ml per bottle, 20 units per pack).
         // The name is not chosen: ml -> "bottle", unit -> "pack". A null size removes it.
         // extraPerPack (liquor only): ml each bottle gives beyond its size, e.g. 25. Blank = none.

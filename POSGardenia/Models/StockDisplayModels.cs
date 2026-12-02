@@ -43,6 +43,16 @@ namespace POSGardenia.Models
         // Stock received today (what "Add stock" and deliveries put in).
         public decimal ReceivedToday { get; set; }
 
+        // The low-stock alert level (in the item's own unit); the row turns amber when the stock is at or below it.
+        [Browsable(false)]
+        public decimal? LowStockLevel { get; set; }
+
+        [Browsable(false)]
+        public bool IsLow => LowStockLevel.HasValue && InStock <= LowStockLevel.Value;
+
+        // The level as people read it ("2 bottles"); blank = no alert set.
+        public string AlertAt => LowStockLevel.HasValue ? LowStockText.Level(LowStockLevel.Value, Unit, PackName, PackSize) : "";
+
         // ---- typing the count as bottles + what is left (the second Counted column) ----
 
         // The two boxes of the cell: whole bottles / packs, then the rest in ml / units.
@@ -177,5 +187,9 @@ namespace POSGardenia.Models
 
         [Browsable(false)]
         public bool IsNegative { get; set; }
+
+        // At or below the item's alert level (only meaningful for today's sheet).
+        [Browsable(false)]
+        public bool IsLow { get; set; }
     }
 }

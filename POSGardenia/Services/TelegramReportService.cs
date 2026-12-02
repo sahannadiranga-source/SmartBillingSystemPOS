@@ -45,6 +45,7 @@ namespace POSGardenia.Services
             public DateTime LastTimedSlot { get; set; }         // the last timed "sales so far" time that was dealt with
             public string? LastLeaveFigures { get; set; }       // last PDF sent on log out / close
             public Dictionary<string, DaySent> Days { get; set; } = new();
+            public List<int> LowStockSent { get; set; } = new();   // items whose low-stock message was sent (until they are restocked)
         }
 
         // Sends whatever is due now. Called once a minute. Throws when sending fails; it is tried again next time.
@@ -170,6 +171,38 @@ namespace POSGardenia.Services
         }
 
         // The "Send Sales Now" button.
+        // One message for the items that have just gone low. An item is told about once; when it is restocked it is
+        // forgotten, so it can be told about again the next time it runs low. Returns true when a message was sent.
+        public async Task<bool> SendLowStockAsync(AppSettings settings, string token, IReadOnlyList<LowStockItem> low)
+        {
+            var state = LoadState(settings.TelegramChatId);
+
+            // restocked since: forget them
+            bool changed = state.LowStockSent.RemoveAll(id => !low.Any(l => l.Id == id)) > 0;
+
+            var fresh = low.Where(l => !state.LowStockSent.Contains(l.Id)).ToList();
+            if (fresh.Count == 0)
+            {
+                if (changed)
+                    SaveState(state);
+                return false;
+            }
+
+            var body = new StringBuilder();
+            foreach (var item in fresh)
+            {
+                body.Append(item.Name).Append("\n");
+                body.Append("  Left:     ").Append(item.Left).Append("\n");
+                body.Append("  Alert at: ").Append(item.Level).Append("\n");
+            }
+
+            await SendTextAsync(token, settings.TelegramChatId, "LOW STOCK", body.ToString());
+
+            state.LowStockSent.AddRange(fresh.Select(f => f.Id));
+            SaveState(state);
+            return true;
+        }
+
         public Task SendSalesNowAsync(AppSettings settings, string token)
         {
             DateTime now = DateTime.Now;

@@ -41,6 +41,7 @@ namespace POSGardenia
             {
                 await SendDueTelegramReports();
                 ShowTelegramNext();
+                CheckLowStock(false);       // also tries a low-stock message again if it could not go before
             };
             _telegramTimer.Start();
 

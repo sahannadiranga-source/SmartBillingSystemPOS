@@ -11,7 +11,7 @@ namespace POSGardenia.Data
     {
         // Columns read by Map(): keep this list and Map() in step.
         private const string ItemColumns =
-            "Id, Name, CategoryId, TrackingUnit, CurrentQuantity, IsActive, PackName, PackSize, ExtraPerPack";
+            "Id, Name, CategoryId, TrackingUnit, CurrentQuantity, IsActive, PackName, PackSize, ExtraPerPack, LowStockLevel";
 
         // Quantity always starts at 0; it only ever moves through StockMovementRepository.Insert.
         public int Add(SqliteConnection connection, SqliteTransaction transaction, StockItem item)
@@ -72,6 +72,42 @@ namespace POSGardenia.Data
             command.Parameters.AddWithValue("@id", id);
             command.Parameters.AddWithValue("@unit", unit);
             command.ExecuteNonQuery();
+        }
+
+        // Sets (or, with null, removes) the low-stock alert level of a main item.
+        public void UpdateLowStockLevel(int id, decimal? level)
+        {
+            using var connection = DatabaseHelper.GetConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE StockItems SET LowStockLevel = @level WHERE Id = @id;";
+            command.Parameters.AddWithValue("@id", id);
+            command.Parameters.AddWithValue("@level", level.HasValue ? level.Value : DBNull.Value);
+            command.ExecuteNonQuery();
+        }
+
+        // The active items that have an alert level and are at or below it.
+        public List<StockItem> GetLow()
+        {
+            var items = new List<StockItem>();
+
+            using var connection = DatabaseHelper.GetConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = $@"
+                SELECT {ItemColumns}
+                FROM StockItems
+                WHERE IsActive = 1 AND IsDeleted = 0
+                  AND LowStockLevel IS NOT NULL AND CurrentQuantity <= LowStockLevel
+                ORDER BY Name;";
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                items.Add(Map(reader));
+
+            return items;
         }
 
         public StockItem? GetById(int id)
@@ -154,7 +190,8 @@ namespace POSGardenia.Data
                                  AND m.MovementType IN ('Restock', 'InitialStock')), 0),
                        oc.CountedQuantity,
                        IFNULL((SELECT SUM(m.QuantityChange) FROM StockMovements m
-                               WHERE m.StockItemId = si.Id AND m.MovementDate < @today), 0)
+                               WHERE m.StockItemId = si.Id AND m.MovementDate < @today), 0),
+                       si.LowStockLevel
                 FROM StockItems si
                 LEFT JOIN StockOpeningCounts oc ON oc.StockItemId = si.Id AND oc.CountDate = @today
                 WHERE si.IsDeleted = 0
@@ -175,7 +212,8 @@ namespace POSGardenia.Data
                     PackSize = reader.IsDBNull(6) ? null : reader.GetDecimal(6),
                     ReceivedToday = reader.GetDecimal(7),
                     Counted = reader.IsDBNull(8) ? null : reader.GetDecimal(8),
-                    PreviousClose = reader.GetDecimal(9)
+                    PreviousClose = reader.GetDecimal(9),
+                    LowStockLevel = reader.IsDBNull(10) ? null : reader.GetDecimal(10)
                 });
             }
 
@@ -194,7 +232,8 @@ namespace POSGardenia.Data
                 IsActive = reader.GetInt32(5) == 1,
                 PackName = reader.IsDBNull(6) ? null : reader.GetString(6),
                 PackSize = reader.IsDBNull(7) ? null : reader.GetDecimal(7),
-                ExtraPerPack = reader.IsDBNull(8) ? null : reader.GetDecimal(8)
+                ExtraPerPack = reader.IsDBNull(8) ? null : reader.GetDecimal(8),
+                LowStockLevel = reader.IsDBNull(9) ? null : reader.GetDecimal(9)
             };
         }
     }

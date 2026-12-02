@@ -8,8 +8,38 @@ namespace POSGardenia.Controls
     // The Counted column of Stock Items that shows the count as bottles + the rest ("10 bottles + 600 ml").
     // It looks the same as before when not editing; tapping it opens two boxes: whole bottles / packs first,
     // then what is left in ml / units. Each box opens the number pad.
+    // The plain Counted column of Stock Items, shown as an entry box too.
+    public class CountedBoxColumn : DataGridTextColumn
+    {
+        protected override FrameworkElement GenerateElement(DataGridCell cell, object dataItem) =>
+            WrapInBox(base.GenerateElement(cell, dataItem), 120);
+
+        internal static FrameworkElement WrapInBox(FrameworkElement content, double minWidth)
+        {
+            content.VerticalAlignment = VerticalAlignment.Center;
+
+            return new Border
+            {
+                MinWidth = minWidth,
+                MinHeight = 34,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(0, 2, 0, 2),
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x94, 0xA3, 0xB8)),
+                Background = System.Windows.Media.Brushes.White,
+                Child = content
+            };
+        }
+    }
+
     public class CountedBottlesColumn : DataGridTextColumn
     {
+        // Not editing: the count sits in an entry box (empty when nothing is counted), so it is clear where to type.
+        protected override FrameworkElement GenerateElement(DataGridCell cell, object dataItem) =>
+            CountedBoxColumn.WrapInBox(base.GenerateElement(cell, dataItem), 220);
+
         protected override FrameworkElement GenerateEditingElement(DataGridCell cell, object dataItem)
         {
             var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
